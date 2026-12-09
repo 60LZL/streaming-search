@@ -1,0 +1,54 @@
+name: Catalogus bijwerken en publiceren
+
+on:
+  schedule:
+    - cron: '17 3 * * *'   # elke nacht rond 4u17 Belgische tijd
+  workflow_dispatch:        # handmatig starten via het tabblad Actions
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Catalogus ophalen (TMDB + IMDb)
+        env:
+          TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+        run: node scripts/fetch-catalog.mjs
+
+      - name: Supabase actief houden
+        run: |
+          curl -s -o /dev/null -w "Supabase: %{http_code}\n" \
+            "https://uupevvwiprntxrrjbicv.supabase.co/rest/v1/list_items?select=tmdb_id&limit=1" \
+            -H "apikey: sb_publishable_q9t5LIVFyBr-3nVespQJ2g_KIGYIQGU" || true
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
