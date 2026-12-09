@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0f1115">
+  <title>Streaming Search</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Streaming">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Login -->
+  <section id="view-login" class="view center" hidden>
+    <form id="login-form" class="panel">
+      <img src="icons/icon-192.png" alt="" class="logo">
+      <h1>Streaming Search</h1>
+      <p class="muted">Meld je aan met je eigen account.</p>
+      <label>E-mail<input type="email" name="email" autocomplete="username" required></label>
+      <label>Wachtwoord<input type="password" name="password" autocomplete="current-password" required></label>
+      <button type="submit" class="primary">Aanmelden</button>
+      <p id="login-msg" class="msg" role="status"></p>
+    </form>
+  </section>
+
+  <!-- Wachtwoord instellen / wijzigen -->
+  <section id="view-password" class="view center" hidden>
+    <form id="password-form" class="panel">
+      <h1>Nieuw wachtwoord</h1>
+      <p class="muted">Kies een wachtwoord van minstens 8 tekens.</p>
+      <label>Nieuw wachtwoord<input type="password" name="pw1" autocomplete="new-password" minlength="8" required></label>
+      <label>Herhaal wachtwoord<input type="password" name="pw2" autocomplete="new-password" minlength="8" required></label>
+      <button type="submit" class="primary">Opslaan</button>
+      <button type="button" id="password-cancel" class="link">Annuleren</button>
+      <p id="password-msg" class="msg" role="status"></p>
+    </form>
+  </section>
+
+  <!-- App -->
+  <section id="view-app" class="view" hidden>
+    <header class="topbar">
+      <div class="brand"><img src="icons/icon-192.png" alt=""><span>Streaming Search</span></div>
+      <input id="q" type="search" placeholder="Zoek titel…" autocomplete="off">
+      <div class="user">
+        <button id="user-btn" class="ghost" aria-haspopup="true"></button>
+        <div id="user-menu" class="menu" hidden>
+          <button id="btn-change-pw">Wachtwoord wijzigen</button>
+          <button id="btn-logout">Afmelden</button>
+        </div>
+      </div>
+    </header>
+
+    <details id="filters" class="filters" open>
+      <summary>Filters &amp; sorteren <span id="count" class="muted"></span></summary>
+      <div class="filter-grid">
+        <label>Dienst
+          <select id="f-service">
+            <option value="all">Netflix + Prime</option>
+            <option value="netflix">Netflix</option>
+            <option value="prime">Prime Video</option>
+          </select>
+        </label>
+        <label>Type
+          <select id="f-type">
+            <option value="all">Films + series</option>
+            <option value="movie">Films</option>
+            <option value="tv">Series</option>
+          </select>
+        </label>
+        <label>Genre
+          <select id="f-genre"><option value="">Alle genres</option></select>
+        </label>
+        <label>Jaar van<input id="f-year-from" type="number" inputmode="numeric" placeholder="bv. 2000"></label>
+        <label>Jaar tot<input id="f-year-to" type="number" inputmode="numeric" placeholder="bv. 2026"></label>
+        <label>Min. IMDb-score
+          <select id="f-score">
+            <option value="0">Alle</option>
+            <option value="6">6+</option>
+            <option value="7">7+</option>
+            <option value="7.5">7,5+</option>
+            <option value="8">8+</option>
+          </select>
+        </label>
+        <label>Min. stemmen
+          <select id="f-votes">
+            <option value="0">Alle</option>
+            <option value="100">100+</option>
+            <option value="1000">1.000+</option>
+            <option value="10000">10.000+</option>
+            <option value="100000">100.000+</option>
+          </select>
+        </label>
+        <label>Max. duur
+          <select id="f-runtime">
+            <option value="0">Alle</option>
+            <option value="30">≤ 30 min</option>
+            <option value="60">≤ 60 min</option>
+            <option value="90">≤ 90 min</option>
+            <option value="120">≤ 2 uur</option>
+          </select>
+        </label>
+        <label>Mijn lijst
+          <select id="f-list">
+            <option value="all">Alles</option>
+            <option value="unseen">Nog niet gezien</option>
+            <option value="want">Wil ik zien</option>
+            <option value="seen">Gezien</option>
+          </select>
+        </label>
+        <label>Sorteren op
+          <select id="f-sort">
+            <option value="imdb">IMDb-score</option>
+            <option value="votes">Aantal stemmen</option>
+            <option value="year">Jaar</option>
+            <option value="title">Titel</option>
+            <option value="popularity">Populariteit</option>
+            <option value="runtime">Duur</option>
+          </select>
+        </label>
+        <label>Volgorde
+          <select id="f-dir">
+            <option value="desc">Hoog → laag</option>
+            <option value="asc">Laag → hoog</option>
+          </select>
+        </label>
+        <button id="f-reset" class="ghost" type="button">Filters wissen</button>
+      </div>
+    </details>
+
+    <main>
+      <p id="status" class="muted center-text">Catalogus laden…</p>
+      <div id="grid" class="grid"></div>
+      <div id="sentinel"></div>
+    </main>
+
+    <footer class="footer">
+      <p>Beschikbaarheid: JustWatch · Gegevens: TMDB · Scores: IMDb (persoonlijk, niet-commercieel gebruik).<br>
+      Deze app gebruikt de TMDB API maar is niet goedgekeurd of gecertificeerd door TMDB.</p>
+      <p id="updated"></p>
+    </footer>
+  </section>
+
+  <dialog id="detail"></dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
