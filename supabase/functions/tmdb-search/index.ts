@@ -13,8 +13,9 @@ const cors = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const token = (Deno.env.get('TMDB_TOKEN') ?? '').trim();
-const bearer = token.length > 40;
+// Bij elke aanvraag opnieuw gelezen, zodat een nieuw of gewijzigd Secret meteen werkt.
+let token = '';
+let bearer = false;
 
 async function tmdb(path: string, params: Record<string, string> = {}) {
   const url = new URL(TMDB + path);
@@ -70,6 +71,8 @@ async function details(hit: any) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  token = (Deno.env.get('TMDB_TOKEN') ?? '').trim();
+  bearer = token.length > 40;
   if (!token) return json({ error: 'TMDB_TOKEN ontbreekt bij de Edge Function Secrets' }, 500);
   try {
     const { query } = await req.json();
