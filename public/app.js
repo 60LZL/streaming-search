@@ -46,7 +46,7 @@ function saveFilters() {
   try { localStorage.setItem(FILTER_KEY, JSON.stringify(filters)); } catch { /* niet erg */ }
 }
 function showView(name) {
-  for (const v of ['login', 'password', 'app']) $(`#view-${v}`).hidden = v !== name;
+  for (const v of ['login', 'forgot', 'password', 'app']) $(`#view-${v}`).hidden = v !== name;
 }
 
 // ---------- authenticatie ----------
@@ -90,6 +90,31 @@ $('#login-form').addEventListener('submit', async (e) => {
   msg.textContent = 'Bezig…';
   const { error } = await sb.auth.signInWithPassword({ email: f.get('email').trim(), password: f.get('password') });
   msg.textContent = error ? 'Aanmelden mislukt. Controleer je e-mail en wachtwoord.' : '';
+});
+
+// Wachtwoord vergeten: Supabase stuurt een mail met een herstellink naar deze app.
+$('#forgot-link').addEventListener('click', () => {
+  const email = $('#login-form').elements.email.value;
+  $('#forgot-form').elements.email.value = email;
+  $('#forgot-msg').textContent = '';
+  showView('forgot');
+});
+$('#forgot-back').addEventListener('click', () => showView('login'));
+$('#forgot-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = $('#forgot-msg');
+  const email = new FormData(e.target).get('email').trim();
+  msg.textContent = 'Bezig…';
+  const { error } = await sb.auth.resetPasswordForEmail(email, {
+    redirectTo: location.origin + location.pathname,
+  });
+  if (error && /rate limit/i.test(error.message)) {
+    msg.textContent = 'Er zijn net te veel mails verstuurd. Probeer het over een uur opnieuw.';
+  } else if (error) {
+    msg.textContent = 'Versturen is niet gelukt. Probeer het later opnieuw.';
+  } else {
+    msg.textContent = 'Als dit adres een account heeft, is er een mail onderweg. Kijk ook bij spam.';
+  }
 });
 
 $('#password-form').addEventListener('submit', async (e) => {

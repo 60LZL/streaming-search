@@ -24,7 +24,20 @@
       <label>E-mail<input type="email" name="email" autocomplete="username" required></label>
       <label>Wachtwoord<input type="password" name="password" autocomplete="current-password" required></label>
       <button type="submit" class="primary">Aanmelden</button>
+      <button type="button" id="forgot-link" class="link">Wachtwoord vergeten?</button>
       <p id="login-msg" class="msg" role="status"></p>
+    </form>
+  </section>
+
+  <!-- Wachtwoord vergeten -->
+  <section id="view-forgot" class="view center" hidden>
+    <form id="forgot-form" class="panel">
+      <h1>Wachtwoord vergeten</h1>
+      <p class="muted">Vul je e-mailadres in. Je krijgt een mail met een link om een nieuw wachtwoord te kiezen.</p>
+      <label>E-mail<input type="email" name="email" autocomplete="username" required></label>
+      <button type="submit" class="primary">Stuur link</button>
+      <button type="button" id="forgot-back" class="link">Terug naar aanmelden</button>
+      <p id="forgot-msg" class="msg" role="status"></p>
     </form>
   </section>
 
