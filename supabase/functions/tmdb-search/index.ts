@@ -1,0 +1,87 @@
+// Supabase Edge Function "tmdb-search"
+// Zoekt films en series bij TMDB, ook als ze niet op Netflix of Prime staan.
+// Alleen aangemelde gebruikers van de app kunnen deze functie aanroepen.
+// Nodig: Edge Function Secret TMDB_TOKEN (hetzelfde token als in GitHub).
+
+const TMDB = 'https://api.themoviedb.org/3';
+const REGION = 'BE';
+const LANG = 'nl-BE';
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+const token = (Deno.env.get('TMDB_TOKEN') ?? '').trim();
+const bearer = token.length > 40;
+
+async function tmdb(path: string, params: Record<string, string> = {}) {
+  const url = new URL(TMDB + path);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  if (!bearer) url.searchParams.set('api_key', token);
+  const headers: Record<string, string> = { accept: 'application/json' };
+  if (bearer) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(url, { headers });
+  if (!res.ok) throw new Error(`TMDB ${res.status}`);
+  return res.json();
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...cors, 'Content-Type': 'application/json' },
+  });
+}
+
+// deno-lint-ignore no-explicit-any
+async function details(hit: any) {
+  const type = hit.media_type as 'movie' | 'tv';
+  const d = await tmdb(`/${type}/${hit.id}`, { language: LANG, append_to_response: 'external_ids,watch/providers' });
+  let overview = String(d.overview ?? '').trim();
+  if (!overview) {
+    try {
+      const en = await tmdb(`/${type}/${hit.id}`, { language: 'en-US' });
+      overview = String(en.overview ?? '').trim();
+    } catch { /* geen beschrijving */ }
+  }
+  const isMovie = type === 'movie';
+  const date: string | undefined = isMovie ? d.release_date : d.first_air_date;
+  const flatrate = d['watch/providers']?.results?.[REGION]?.flatrate ?? [];
+  return {
+    id: d.id,
+    type,
+    title: (isMovie ? d.original_title : d.original_name) || (isMovie ? d.title : d.name),
+    localTitle: isMovie ? d.title : d.name,
+    lang: d.original_language,
+    year: date ? Number(date.slice(0, 4)) : null,
+    overview,
+    // deno-lint-ignore no-explicit-any
+    genres: (d.genres ?? []).map((g: any) => g.name),
+    runtime: (isMovie ? d.runtime : d.episode_run_time?.[0] ?? d.last_episode_to_air?.runtime) || null,
+    seasons: isMovie ? null : d.number_of_seasons ?? null,
+    poster: d.poster_path || null,
+    imdbId: (isMovie ? d.imdb_id : d.external_ids?.imdb_id) || null,
+    popularity: Math.round((d.popularity || 0) * 10) / 10,
+    // deno-lint-ignore no-explicit-any
+    providers: flatrate.map((p: any) => p.provider_name),
+  };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (!token) return json({ error: 'TMDB_TOKEN ontbreekt bij de Edge Function Secrets' }, 500);
+  try {
+    const { query } = await req.json();
+    const q = String(query ?? '').trim().slice(0, 100);
+    if (q.length < 2) return json({ items: [] });
+    const search = await tmdb('/search/multi', { query: q, language: LANG, include_adult: 'false', page: '1' });
+    // deno-lint-ignore no-explicit-any
+    const hits = (search.results ?? []).filter((r: any) => r.media_type === 'movie' || r.media_type === 'tv').slice(0, 12);
+    const settled = await Promise.allSettled(hits.map(details));
+    const items = settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
+    return json({ items });
+  } catch (err) {
+    return json({ error: String((err as Error)?.message ?? err) }, 500);
+  }
+});

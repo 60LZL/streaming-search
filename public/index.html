@@ -58,12 +58,13 @@
   <section id="view-app" class="view" hidden>
     <header class="topbar">
       <div class="brand"><img src="icons/icon-192.png" alt=""><span>Streaming Search</span></div>
-      <input id="q" type="search" placeholder="Zoek titel…" autocomplete="off">
+      <input id="q" type="search" placeholder="Zoek een titel…" autocomplete="off">
       <div class="user">
         <button id="user-btn" class="ghost" aria-haspopup="true"></button>
         <div id="user-menu" class="menu" hidden>
-          <button id="btn-change-pw">Wachtwoord wijzigen</button>
-          <button id="btn-logout">Afmelden</button>
+          <p id="user-email" class="menu-email"></p>
+          <button id="btn-change-pw">🔑 Wachtwoord wijzigen</button>
+          <button id="btn-logout">↪ Afmelden</button>
         </div>
       </div>
     </header>
@@ -76,6 +77,7 @@
             <option value="all">Netflix + Prime</option>
             <option value="netflix">Netflix</option>
             <option value="prime">Prime Video</option>
+            <option value="other">Niet op Netflix/Prime</option>
           </select>
         </label>
         <label>Type
@@ -119,10 +121,24 @@
         </label>
         <label>Mijn lijst
           <select id="f-list">
-            <option value="all">Alles</option>
+            <option value="all">Alles (zonder geen interesse)</option>
+            <option value="everything">Echt alles</option>
             <option value="unseen">Nog niet gezien</option>
+            <option value="towatch">Te bekijken (wil ik zien + opnieuw)</option>
             <option value="want">Wil ik zien</option>
+            <option value="rewatch">Opnieuw zien</option>
             <option value="seen">Gezien</option>
+            <option value="nointerest">Geen interesse</option>
+          </select>
+        </label>
+        <label>Mijn sterren
+          <select id="f-mine">
+            <option value="">Alle</option>
+            <option value="rated">Beoordeeld</option>
+            <option value="unrated">Nog niet beoordeeld</option>
+            <option value="3">★★★ of meer</option>
+            <option value="4">★★★★ of meer</option>
+            <option value="5">★★★★★</option>
           </select>
         </label>
         <label>Sorteren op
@@ -133,6 +149,7 @@
             <option value="title">Titel</option>
             <option value="popularity">Populariteit</option>
             <option value="runtime">Duur</option>
+            <option value="mine">Mijn sterren</option>
           </select>
         </label>
         <label>Volgorde
@@ -145,10 +162,24 @@
       </div>
     </details>
 
+    <p id="banner" class="banner" hidden></p>
+
     <main>
       <p id="status" class="muted center-text">Catalogus laden…</p>
       <div id="grid" class="grid"></div>
       <div id="sentinel"></div>
+
+      <section id="ext" class="ext" hidden>
+        <div class="ext-head">
+          <h2>Niet op Netflix of Prime?</h2>
+          <div class="ext-actions">
+            <button id="ext-btn" class="ghost" type="button"></button>
+            <a id="ext-imdb" target="_blank" rel="noopener">Zoek op IMDb ↗</a>
+          </div>
+        </div>
+        <p id="ext-status" class="muted"></p>
+        <div id="ext-grid" class="grid"></div>
+      </section>
     </main>
 
     <footer class="footer">

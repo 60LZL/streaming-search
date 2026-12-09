@@ -145,21 +145,25 @@ async function details(type, id) {
 }
 
 // 4. IMDb-ratings (officiële non-commercial dataset).
+// Geeft de scores voor de catalogus terug, plus een compacte lijst van alle titels
+// met minstens RATINGS_MIN_VOTES stemmen (voor zoekresultaten buiten de catalogus).
+const RATINGS_MIN_VOTES = 1000;
 async function imdbRatings(needed) {
   console.log('IMDb-ratings downloaden…');
   const res = await fetch('https://datasets.imdbws.com/title.ratings.tsv.gz');
   if (!res.ok) throw new Error(`IMDb-download mislukt: ${res.status}`);
   const text = gunzipSync(Buffer.from(await res.arrayBuffer())).toString('utf8');
   const map = new Map();
+  const compact = {};
   for (const line of text.split('\n')) {
-    const tab = line.indexOf('\t');
-    if (tab < 0) continue;
-    const id = line.slice(0, tab);
-    if (!needed.has(id)) continue;
-    const [, rating, votes] = line.split('\t');
-    map.set(id, { rating: Number(rating), votes: Number(votes) });
+    if (!line.startsWith('tt')) continue;
+    const [id, rating, votes] = line.split('\t');
+    const r = Number(rating);
+    const v = Number(votes);
+    if (needed.has(id)) map.set(id, { rating: r, votes: v });
+    if (v >= RATINGS_MIN_VOTES) compact[id.slice(2)] = [r, v];
   }
-  return map;
+  return { map, compact };
 }
 
 async function main() {
@@ -192,7 +196,7 @@ async function main() {
     if (d) items.push({ ...d, services: [...list[i].services].sort() });
   });
 
-  const ratings = await imdbRatings(new Set(items.map((i) => i.imdbId).filter(Boolean)));
+  const { map: ratings, compact } = await imdbRatings(new Set(items.map((i) => i.imdbId).filter(Boolean)));
   for (const item of items) {
     const r = item.imdbId ? ratings.get(item.imdbId) : null;
     item.imdb = r ? r.rating : null;
@@ -207,6 +211,8 @@ async function main() {
   };
   await mkdir(new URL('.', OUT), { recursive: true });
   await writeFile(OUT, JSON.stringify(catalog));
+  await writeFile(new URL('../public/ratings.json', import.meta.url), JSON.stringify(compact));
+  console.log(`ratings.json: ${Object.keys(compact).length} titels met ${RATINGS_MIN_VOTES}+ stemmen`);
   const withScore = items.filter((i) => i.imdb != null).length;
   console.log(`Klaar: ${items.length} titels (${withScore} met IMDb-score) in ${Math.round((Date.now() - t0) / 1000)} s`);
 }

@@ -1,11 +1,15 @@
--- Streaming Search: tabel voor de persoonlijke lijsten.
--- Eén keer uitvoeren in Supabase → SQL Editor → New query → Run.
+-- Streaming Search: tabel voor de persoonlijke lijsten (volledige, actuele versie).
+-- Voor een nieuwe installatie: één keer uitvoeren in Supabase → SQL Editor → Run.
+-- Bestaande installatie? Voer dan update-2.sql uit.
 
 create table if not exists public.list_items (
   user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
   media_type text not null check (media_type in ('movie', 'tv')),
   tmdb_id    integer not null,
-  status     text not null check (status in ('want', 'seen')),
+  status     text check (status is null or status in ('want', 'seen', 'nointerest')),
+  rewatch    boolean not null default false,
+  rating     smallint check (rating is null or rating between 1 and 5),
+  meta       jsonb,
   updated_at timestamptz not null default now(),
   primary key (user_id, media_type, tmdb_id)
 );
