@@ -4,6 +4,8 @@ import { CONFIG } from './config.js';
 // Komt de gebruiker binnen via een herstel- of uitnodigingslink? Dan eerst wachtwoord laten kiezen.
 const hash = location.hash || '';
 let mustSetPassword = /type=(recovery|invite)/.test(hash);
+// Gedeelde link naar een titel: ?t=movie:123
+const sharedKey = new URLSearchParams(location.search).get('t');
 
 const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
@@ -12,26 +14,31 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
 const $ = (sel) => document.querySelector(sel);
 const IMG = 'https://image.tmdb.org/t/p/';
 const PAGE = 48;
-const FILTER_KEY = 'ss-filters-v2';
+const FILTER_KEY = 'ss-filters-v3';
 const DEFAULTS = {
-  q: '', service: 'all', type: 'all', genre: '', yearFrom: '', yearTo: '',
-  score: '0', votes: '1000', runtime: '0', list: 'all', mine: '', sort: 'imdb', dir: 'desc',
+  q: '', service: 'all', type: 'all', genres: [], genreAll: false, yearFrom: '', yearTo: '',
+  score: '0', votes: '1000', runtime: '0', list: 'all', member: '', mine: '', sort: 'imdb', dir: 'desc',
 };
 // Lijstfilters waarbij het minimum aantal stemmen niet telt (eigen lijsten tonen alles).
-const PERSONAL_LISTS = ['want', 'rewatch', 'towatch', 'seen', 'nointerest'];
+const PERSONAL_LISTS = ['want', 'rewatch', 'towatch', 'family', 'seen', 'nointerest'];
+const COLORS = ['#e5484d', '#f76b15', '#ffc53d', '#46a758', '#12a594', '#0090ff', '#3e63dd', '#6e56cf', '#ab4aba', '#d6409f'];
 
 let user = null;
 let catalog = [];
 let catalogLoaded = false;
 let byKey = new Map();
-// "movie:123" -> { status: 'want'|'seen'|'nointerest'|null, rewatch, rating, meta }
+// Eigen lijst: "movie:123" -> { status: 'want'|'seen'|'nointerest'|null, rewatch, rating, meta }
 let lists = new Map();
-let dbOutdated = false;
+// Gezin: "movie:123" -> { users: Set(user_id), meta }  (te bekijken van de andere gezinsleden)
+let family = new Map();
+let profiles = new Map(); // user_id -> { display_name, color, share_watchlist }
+let presets = [];
 let filtered = [];
 let shown = 0;
 let filters = loadFilters();
 let ratingsPromise = null;
 let ext = { q: '', items: [], state: 'idle', byKey: new Map() };
+let sharedHandled = false;
 
 // ---------- hulpfuncties ----------
 function esc(s) {
@@ -41,25 +48,144 @@ const keyOf = (it) => `${it.type}:${it.id}`;
 const fmtScore = (n) => (n == null ? '–' : n.toFixed(1).replace('.', ','));
 const fmtVotes = (n) => (n ? n.toLocaleString('nl-BE') : '0');
 const starText = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+const randomColor = () => COLORS[Math.floor(Math.random() * COLORS.length)];
 function fmtRuntime(min) {
   if (!min) return '';
   const h = Math.floor(min / 60), m = min % 60;
   return h ? `${h} u ${m ? m + ' min' : ''}`.trim() : `${m} min`;
 }
 function loadFilters() {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(FILTER_KEY) || '{}') }; }
-  catch { return { ...DEFAULTS }; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null');
+    if (saved) return normalizeFilters(saved);
+    const old = JSON.parse(localStorage.getItem('ss-filters-v2') || '{}');
+    return normalizeFilters({ ...old, genres: old.genre ? [old.genre] : [] });
+  } catch { return { ...DEFAULTS, genres: [] }; }
+}
+function normalizeFilters(f) {
+  const out = { ...DEFAULTS, ...f };
+  out.genres = Array.isArray(out.genres) ? out.genres : [];
+  delete out.genre;
+  return out;
 }
 function saveFilters() {
   try { localStorage.setItem(FILTER_KEY, JSON.stringify(filters)); } catch { /* niet erg */ }
 }
 function showView(name) {
-  for (const v of ['login', 'forgot', 'password', 'app']) $(`#view-${v}`).hidden = v !== name;
+  for (const v of ['login', 'forgot', 'password', 'profile', 'app']) $(`#view-${v}`).hidden = v !== name;
 }
 function getItem(key) {
-  return byKey.get(key) || ext.byKey.get(key) || lists.get(key)?.meta || null;
+  return byKey.get(key) || ext.byKey.get(key) || lists.get(key)?.meta || family.get(key)?.meta || null;
 }
 const entryOf = (it) => lists.get(keyOf(it)) || { status: null, rewatch: false, rating: null };
+const isToWatch = (e) => !!e && (e.status === 'want' || e.rewatch);
+
+// ---------- profielen en icoontjes ----------
+function nameOf(uid) {
+  const p = profiles.get(uid);
+  if (p?.display_name) return p.display_name;
+  if (uid === user?.id) return defaultName();
+  return 'Gezinslid';
+}
+function defaultName() {
+  const local = (user?.email || '?').split('@')[0].replace(/[._-]+/g, ' ');
+  return local.replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 40);
+}
+function initials(name) {
+  const parts = String(name || '?').trim().split(/[\s._-]+/).filter(Boolean);
+  if (!parts.length) return '?';
+  const a = parts[0][0];
+  const b = parts.length > 1 ? parts[parts.length - 1][0] : (parts[0][1] || '');
+  return (a + b).toUpperCase();
+}
+function textColor(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 160 ? '#111' : '#fff';
+}
+function avatarHtml(uid, size = '', override) {
+  const name = override?.name ?? nameOf(uid);
+  const color = override?.color ?? profiles.get(uid)?.color ?? '#6b7280';
+  return `<span class="avatar ${size}" style="background:${esc(color)};color:${textColor(color)}" title="${esc(name)}">${esc(initials(name))}</span>`;
+}
+
+async function loadProfiles() {
+  const { data, error } = await sb.from('profiles').select('user_id, display_name, color, share_watchlist');
+  if (error) { console.warn(error); renderUser(); return; }
+  profiles = new Map(data.map((p) => [p.user_id, p]));
+  if (!profiles.has(user.id)) {
+    const mine = { user_id: user.id, display_name: defaultName(), color: randomColor(), share_watchlist: true };
+    const { error: e2 } = await sb.from('profiles').insert(mine);
+    if (!e2) profiles.set(user.id, mine); else console.warn(e2);
+  }
+  renderUser();
+  fillMembers();
+}
+function renderUser() {
+  $('#user-btn').innerHTML = `${avatarHtml(user.id, 'sm')}<span class="uname">${esc(nameOf(user.id))}</span> ▾`;
+  $('#user-email').textContent = user.email ?? '';
+}
+function fillMembers() {
+  const sel = $('#f-member');
+  const others = [...profiles.values()].filter((p) => p.user_id !== user.id)
+    .sort((a, b) => a.display_name.localeCompare(b.display_name, 'nl'));
+  sel.innerHTML = '<option value="">Iedereen</option>' +
+    `<option value="${user.id}">Ik (${esc(nameOf(user.id))})</option>` +
+    others.map((p) => `<option value="${p.user_id}">${esc(p.display_name)}${p.share_watchlist ? '' : ' (deelt niet)'}</option>`).join('');
+  sel.value = profiles.has(filters.member) || filters.member === user.id ? filters.member : '';
+  if (sel.value !== filters.member) { filters.member = sel.value; saveFilters(); }
+}
+
+// Profielscherm
+let profileColor = null;
+function openProfile() {
+  const p = profiles.get(user.id) || { display_name: defaultName(), color: randomColor(), share_watchlist: true };
+  const form = $('#profile-form');
+  form.elements.name.value = p.display_name;
+  form.elements.share.checked = p.share_watchlist !== false;
+  profileColor = p.color;
+  renderSwatches();
+  $('#profile-msg').textContent = '';
+  showView('profile');
+}
+function renderSwatches() {
+  $('#color-list').innerHTML = COLORS.map((c) =>
+    `<button type="button" class="swatch ${c === profileColor ? 'on' : ''}" data-color="${c}" style="background:${c}" aria-label="Kleur ${c}"></button>`).join('');
+  const name = $('#profile-form').elements.name.value || '?';
+  $('#profile-preview').innerHTML = avatarHtml(user.id, 'lg', { name, color: profileColor });
+}
+$('#color-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-color]');
+  if (b) { profileColor = b.dataset.color; renderSwatches(); }
+});
+$('#color-random').addEventListener('click', () => {
+  let c;
+  do { c = randomColor(); } while (c === profileColor);
+  profileColor = c;
+  renderSwatches();
+});
+$('#profile-form').elements.name.addEventListener('input', renderSwatches);
+$('#profile-cancel').addEventListener('click', () => showView('app'));
+$('#profile-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const row = {
+    user_id: user.id,
+    display_name: form.elements.name.value.trim().slice(0, 40) || defaultName(),
+    color: profileColor,
+    share_watchlist: form.elements.share.checked,
+    updated_at: new Date().toISOString(),
+  };
+  $('#profile-msg').textContent = 'Bezig…';
+  const { error } = await sb.from('profiles').upsert(row, { onConflict: 'user_id' });
+  if (error) { $('#profile-msg').textContent = `Opslaan niet gelukt: ${error.message}`; return; }
+  profiles.set(user.id, row);
+  renderUser();
+  fillMembers();
+  showView('app');
+  apply();
+  flash('Je profiel is opgeslagen.');
+});
 
 // ---------- authenticatie ----------
 async function init() {
@@ -78,6 +204,9 @@ function handleSession(session) {
   if (!user) {
     lastUserId = null;
     lists = new Map();
+    family = new Map();
+    profiles = new Map();
+    presets = [];
     showView('login');
     return;
   }
@@ -86,12 +215,15 @@ function handleSession(session) {
     $('#password-cancel').hidden = true;
     return;
   }
-  showView('app');
-  $('#user-btn').textContent = `👤 ${user.email?.split('@')[0] ?? 'Profiel'} ▾`;
-  $('#user-email').textContent = user.email ?? '';
+  // Alleen naar de app springen vanaf het aanmeldscherm (niet bij het vernieuwen van de sessie).
+  const views = ['login', 'forgot', 'password', 'profile', 'app'];
+  const onAuthScreen = !$('#view-login').hidden || !$('#view-forgot').hidden || views.every((v) => $(`#view-${v}`).hidden);
+  if (onAuthScreen) showView('app');
   if (lastUserId !== user.id) {
     lastUserId = user.id;
-    loadLists();
+    renderUser();
+    loadProfiles().then(() => loadLists());
+    loadPresets();
   }
   if (!catalogLoaded) loadCatalog();
 }
@@ -143,6 +275,7 @@ $('#password-form').addEventListener('submit', async (e) => {
   e.target.reset();
   mustSetPassword = false;
   history.replaceState(null, '', location.pathname);
+  showView('app');
   const { data } = await sb.auth.getSession();
   handleSession(data.session);
   flash('Je wachtwoord is gewijzigd.');
@@ -154,7 +287,11 @@ $('#user-btn').addEventListener('click', (e) => {
   e.stopPropagation();
   $('#user-menu').hidden = !$('#user-menu').hidden;
 });
-document.addEventListener('click', () => { $('#user-menu').hidden = true; });
+document.addEventListener('click', (e) => {
+  $('#user-menu').hidden = true;
+  if (!e.target.closest('#genre-box')) $('#genre-box').open = false;
+});
+$('#btn-profile').addEventListener('click', openProfile);
 $('#btn-change-pw').addEventListener('click', () => {
   $('#password-cancel').hidden = false;
   $('#password-msg').textContent = '';
@@ -165,30 +302,38 @@ $('#btn-logout').addEventListener('click', async () => { await sb.auth.signOut()
 let flashTimer;
 function flash(text) {
   const b = $('#banner');
-  if (dbOutdated) return;
   b.textContent = text;
   b.hidden = false;
   clearTimeout(flashTimer);
-  flashTimer = setTimeout(() => { b.hidden = true; }, 4000);
+  flashTimer = setTimeout(() => { b.hidden = true; }, 3500);
 }
 
 // ---------- lijsten (Supabase) ----------
+let listsLoadedAt = 0;
 async function loadLists() {
-  let { data, error } = await sb.from('list_items').select('media_type, tmdb_id, status, rewatch, rating, meta');
-  if (error && /column/i.test(error.message)) {
-    // Database nog niet bijgewerkt met update-2.sql: oude kolommen lezen.
-    dbOutdated = true;
-    const b = $('#banner');
-    b.textContent = 'De database moet nog bijgewerkt worden (update-2.sql). Tot dan kun je alleen bestaande lijsten bekijken.';
-    b.hidden = false;
-    ({ data, error } = await sb.from('list_items').select('media_type, tmdb_id, status'));
-  }
-  if (error) { console.warn(error); return; }
-  lists = new Map(data.map((r) => [`${r.media_type}:${r.tmdb_id}`, {
+  listsLoadedAt = Date.now();
+  const [own, fam] = await Promise.all([
+    sb.from('list_items').select('media_type, tmdb_id, status, rewatch, rating, meta').eq('user_id', user.id),
+    sb.from('list_items').select('user_id, media_type, tmdb_id, status, rewatch, meta').neq('user_id', user.id),
+  ]);
+  if (own.error) { console.warn(own.error); return; }
+  lists = new Map(own.data.map((r) => [`${r.media_type}:${r.tmdb_id}`, {
     status: r.status ?? null, rewatch: !!r.rewatch, rating: r.rating ?? null, meta: r.meta ?? null,
   }]));
+  family = new Map();
+  for (const r of fam.data || []) {
+    if (r.status !== 'want' && !r.rewatch) continue;
+    const key = `${r.media_type}:${r.tmdb_id}`;
+    if (!family.has(key)) family.set(key, { users: new Set(), meta: r.meta ?? null });
+    family.get(key).users.add(r.user_id);
+  }
   apply();
+  openSharedTitle();
 }
+// Gezinslijst verversen als de app terug op de voorgrond komt.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && user && Date.now() - listsLoadedAt > 60000) loadLists();
+});
 
 function compactMeta(it) {
   return {
@@ -201,7 +346,6 @@ function compactMeta(it) {
 }
 
 async function saveEntry(it, patch) {
-  if (dbOutdated) { alert('Voer eerst update-2.sql uit in Supabase.'); return; }
   const key = keyOf(it);
   const prev = lists.get(key);
   const next = { status: null, rewatch: false, rating: null, ...(prev || {}), ...patch };
@@ -227,8 +371,7 @@ async function saveEntry(it, patch) {
 }
 
 function toggleStatus(it, status) {
-  const e = entryOf(it);
-  saveEntry(it, { status: e.status === status ? null : status });
+  saveEntry(it, { status: entryOf(it).status === status ? null : status });
 }
 function toggleRewatch(it) {
   const e = entryOf(it);
@@ -236,16 +379,14 @@ function toggleRewatch(it) {
   else saveEntry(it, { rewatch: !e.rewatch });
 }
 function setRating(it, n) {
-  const e = entryOf(it);
-  saveEntry(it, { rating: e.rating === n ? null : n });
+  saveEntry(it, { rating: entryOf(it).rating === n ? null : n });
 }
 
 // Na een wijziging: kaart bijwerken, of weghalen als ze niet meer in de filter past.
 function afterChange(it) {
   const key = keyOf(it);
   for (const card of document.querySelectorAll(`.card[data-key="${key}"]`)) {
-    const inMain = card.closest('#grid');
-    if (inMain && !matches(it)) {
+    if (card.closest('#grid') && !matches(it)) {
       card.remove();
       const i = filtered.findIndex((x) => keyOf(x) === key);
       if (i >= 0) { filtered.splice(i, 1); if (i < shown) shown--; }
@@ -256,6 +397,52 @@ function afterChange(it) {
   }
   refreshDetail(it);
 }
+
+// ---------- opgeslagen filters ----------
+async function loadPresets() {
+  const { data, error } = await sb.from('saved_filters').select('id, name, filters').order('name');
+  if (error) { console.warn(error); return; }
+  presets = data;
+  renderPresets();
+}
+function renderPresets(selected = '') {
+  $('#preset-select').innerHTML = '<option value="">📁 Opgeslagen filters…</option>' +
+    presets.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  $('#preset-select').value = selected;
+  $('#preset-delete').hidden = !selected;
+}
+$('#preset-select').addEventListener('change', (e) => {
+  const p = presets.find((x) => x.id === e.target.value);
+  $('#preset-delete').hidden = !p;
+  if (!p) return;
+  filters = normalizeFilters({ ...p.filters, q: filters.q });
+  saveFilters();
+  syncFilterInputs();
+  apply();
+});
+$('#preset-save').addEventListener('click', async () => {
+  const name = (prompt('Geef deze filterselectie een naam (bv. "Komedies voor vrijdagavond"):') || '').trim().slice(0, 60);
+  if (!name) return;
+  const { q, ...toSave } = filters;
+  const existing = presets.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  const req = existing
+    ? sb.from('saved_filters').update({ filters: toSave }).eq('id', existing.id).select('id, name, filters').single()
+    : sb.from('saved_filters').insert({ user_id: user.id, name, filters: toSave }).select('id, name, filters').single();
+  const { data, error } = await req;
+  if (error) { alert(`Opslaan niet gelukt: ${error.message}`); return; }
+  presets = presets.filter((p) => p.id !== data.id).concat(data).sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+  renderPresets(data.id);
+  flash(`Filters opgeslagen als “${name}”.`);
+});
+$('#preset-delete').addEventListener('click', async () => {
+  const id = $('#preset-select').value;
+  const p = presets.find((x) => x.id === id);
+  if (!p || !confirm(`Opgeslagen filters “${p.name}” verwijderen?`)) return;
+  const { error } = await sb.from('saved_filters').delete().eq('id', id);
+  if (error) { alert('Verwijderen niet gelukt.'); return; }
+  presets = presets.filter((x) => x.id !== id);
+  renderPresets();
+});
 
 // ---------- catalogus ----------
 async function loadCatalog() {
@@ -271,6 +458,7 @@ async function loadCatalog() {
     fillGenres();
     syncFilterInputs();
     apply();
+    openSharedTitle();
   } catch (err) {
     catalogLoaded = false;
     $('#status').textContent = 'De catalogus kon niet geladen worden. Probeer het later opnieuw.';
@@ -281,25 +469,51 @@ async function loadCatalog() {
 function fillGenres() {
   const genres = new Set();
   catalog.forEach((it) => it.genres.forEach((g) => genres.add(g)));
-  $('#f-genre').innerHTML = '<option value="">Alle genres</option>' +
-    [...genres].sort((a, b) => a.localeCompare(b, 'nl')).map((g) => `<option>${esc(g)}</option>`).join('');
+  $('#genre-list').innerHTML = [...genres].sort((a, b) => a.localeCompare(b, 'nl'))
+    .map((g) => `<label class="check"><input type="checkbox" value="${esc(g)}"> ${esc(g)}</label>`).join('');
 }
+function syncGenres() {
+  for (const cb of $('#genre-list').querySelectorAll('input')) cb.checked = filters.genres.includes(cb.value);
+  $('#genre-all-mode').checked = !!filters.genreAll;
+  const n = filters.genres.length;
+  $('#genre-summary').textContent = !n ? 'Alle genres'
+    : n <= 2 ? filters.genres.join(filters.genreAll ? ' + ' : ' of ')
+    : `${n} genres (${filters.genreAll ? 'allemaal' : 'één ervan'})`;
+}
+$('#genre-list').addEventListener('change', () => {
+  filters.genres = [...$('#genre-list').querySelectorAll('input:checked')].map((cb) => cb.value);
+  saveFilters(); syncGenres(); apply();
+});
+$('#genre-all-mode').addEventListener('change', (e) => {
+  filters.genreAll = e.target.checked;
+  saveFilters(); syncGenres(); apply();
+});
+$('#genre-clear').addEventListener('click', () => {
+  filters.genres = [];
+  saveFilters(); syncGenres(); apply();
+});
 
-// Catalogus + eigen bewaarde titels die niet (meer) op Netflix/Prime staan.
+// Catalogus + eigen en gezinstitels die niet (meer) op Netflix/Prime staan.
 function allItems() {
-  const extra = [];
-  for (const [k, e] of lists) if (e.meta && !byKey.has(k)) extra.push(e.meta);
-  return extra.length ? catalog.concat(extra) : catalog;
+  const extra = new Map();
+  for (const [k, e] of lists) if (e.meta && !byKey.has(k)) extra.set(k, e.meta);
+  for (const [k, f] of family) if (f.meta && !byKey.has(k) && !extra.has(k)) extra.set(k, f.meta);
+  return extra.size ? catalog.concat([...extra.values()]) : catalog;
 }
 
 // ---------- filters ----------
 const inputs = {
-  q: '#q', service: '#f-service', type: '#f-type', genre: '#f-genre', yearFrom: '#f-year-from',
+  q: '#q', service: '#f-service', type: '#f-type', yearFrom: '#f-year-from',
   yearTo: '#f-year-to', score: '#f-score', votes: '#f-votes', runtime: '#f-runtime',
-  list: '#f-list', mine: '#f-mine', sort: '#f-sort', dir: '#f-dir',
+  list: '#f-list', member: '#f-member', mine: '#f-mine', sort: '#f-sort', dir: '#f-dir',
 };
 function syncFilterInputs() {
-  for (const [k, sel] of Object.entries(inputs)) $(sel).value = filters[k];
+  for (const [k, sel] of Object.entries(inputs)) {
+    const el = $(sel);
+    el.value = filters[k];
+    if (el.value !== String(filters[k])) filters[k] = el.value; // optie bestaat (nog) niet
+  }
+  syncGenres();
 }
 let debounce;
 for (const [k, sel] of Object.entries(inputs)) {
@@ -309,15 +523,17 @@ for (const [k, sel] of Object.entries(inputs)) {
       filters.dir = e.target.value === 'title' ? 'asc' : 'desc';
       $('#f-dir').value = filters.dir;
     }
+    if (k !== 'q') $('#preset-select').value = '';
     saveFilters();
     clearTimeout(debounce);
     debounce = setTimeout(apply, k === 'q' || k.startsWith('year') ? 250 : 0);
   });
 }
 $('#f-reset').addEventListener('click', () => {
-  filters = { ...DEFAULTS };
+  filters = { ...DEFAULTS, genres: [] };
   saveFilters();
   syncFilterInputs();
+  renderPresets();
   apply();
 });
 
@@ -327,9 +543,13 @@ function normalize(s) {
 
 function matches(it) {
   const f = filters;
+  const key = keyOf(it);
   if (f.service === 'other' ? it.services.length > 0 : f.service !== 'all' && !it.services.includes(f.service)) return false;
   if (f.type !== 'all' && it.type !== f.type) return false;
-  if (f.genre && !(it.genres || []).includes(f.genre)) return false;
+  if (f.genres.length) {
+    const g = it.genres || [];
+    if (f.genreAll ? !f.genres.every((x) => g.includes(x)) : !f.genres.some((x) => g.includes(x))) return false;
+  }
   if (f.yearFrom || f.yearTo) {
     if (!it.year) return false;
     if (it.year < (Number(f.yearFrom) || 0) || it.year > (Number(f.yearTo) || 9999)) return false;
@@ -339,24 +559,28 @@ function matches(it) {
   const maxRun = Number(f.runtime) || 0;
   if (maxRun && (!it.runtime || it.runtime > maxRun)) return false;
 
-  const e = lists.get(keyOf(it));
+  const e = lists.get(key);
   const st = e?.status;
   switch (f.list) {
     case 'all': if (st === 'nointerest') return false; break;
     case 'unseen': if (st === 'seen' || st === 'nointerest') return false; break;
-    case 'towatch': if (st !== 'want' && !e?.rewatch) return false; break;
+    case 'towatch': if (!isToWatch(e)) return false; break;
+    case 'family': if (!isToWatch(e) && !family.has(key)) return false; break;
     case 'want': if (st !== 'want') return false; break;
     case 'rewatch': if (!e?.rewatch) return false; break;
     case 'seen': if (st !== 'seen') return false; break;
     case 'nointerest': if (st !== 'nointerest') return false; break;
     default: break; // everything
   }
+  if (f.member) {
+    if (f.member === user?.id ? !isToWatch(e) : !family.get(key)?.users.has(f.member)) return false;
+  }
   const r = e?.rating || 0;
   if (f.mine === 'rated' && !r) return false;
   if (f.mine === 'unrated' && r) return false;
   if (['3', '4', '5'].includes(f.mine) && r < Number(f.mine)) return false;
 
-  const personal = PERSONAL_LISTS.includes(f.list) || f.mine;
+  const personal = PERSONAL_LISTS.includes(f.list) || f.mine || f.member;
   const minVotes = Number(f.votes) || 0;
   if (!personal && minVotes && (it.votes ?? 0) < minVotes) return false;
 
@@ -403,6 +627,10 @@ function badges(it) {
     ? '<span class="svc netflix" title="Netflix">N</span>'
     : '<span class="svc prime" title="Prime Video">prime</span>').join('');
 }
+// Wie (behalve ikzelf) wil dit zien?
+function familyUsers(it) {
+  return [...(family.get(keyOf(it))?.users ?? [])];
+}
 function chip(act, on, label, title, extra = '') {
   return `<button class="chip ${on ? 'on' : ''} ${extra}" data-act="${act}" title="${title}">${label}</button>`;
 }
@@ -435,11 +663,16 @@ function cardHtml(it) {
     .filter(Boolean).join(' · ');
   const elsewhere = !it.services.length
     ? `<p class="where">${it.providers?.length ? `Op ${esc(it.providers.slice(0, 2).join(', '))}` : 'Niet op streaming in BE'}</p>` : '';
+  const fam = familyUsers(it);
+  const famHtml = fam.length
+    ? `<span class="fam" title="Ook op de lijst van ${esc(fam.map(nameOf).join(', '))}">${fam.slice(0, 3).map((u) => avatarHtml(u, 'xs')).join('')}${fam.length > 3 ? `<span class="more">+${fam.length - 3}</span>` : ''}</span>`
+    : '';
   return `<article class="card ${e.status === 'seen' ? 'is-seen' : ''} ${e.status === 'nointerest' ? 'is-out' : ''}" data-key="${keyOf(it)}">
     <button class="poster" data-act="open" aria-label="Details ${esc(it.title)}">${poster}
       <span class="score" title="${fmtVotes(it.votes)} stemmen">★ ${fmtScore(it.imdb)}</span>
       <span class="svcs">${badges(it)}</span>
       ${e.rating ? `<span class="mine" title="Mijn score">${starText(e.rating)}</span>` : ''}
+      ${famHtml}
     </button>
     <div class="info">
       <h3 data-act="open">${esc(it.title)}</h3>${local}
@@ -498,6 +731,8 @@ function updateExt() {
       : 'Niet gevonden op Netflix of Prime. Even zoeken in alle films en series…';
     clearTimeout(extTimer);
     if (!filtered.length) extTimer = setTimeout(runExtSearch, 500);
+  } else if (ext.state === 'done') {
+    $('#ext-grid').innerHTML = ext.items.map(cardHtml).join('');
   }
 }
 $('#ext-btn').addEventListener('click', () => runExtSearch());
@@ -516,7 +751,7 @@ async function runExtSearch() {
   if (res.error || !res.data?.items) {
     console.warn(res.error || res.data);
     ext.state = 'error';
-    $('#ext-status').innerHTML = 'Zoeken in alle films is nog niet ingesteld of lukt nu niet. Gebruik intussen de link “Zoek op IMDb”.';
+    $('#ext-status').textContent = 'Zoeken in alle films lukt nu niet. Gebruik intussen de link “Zoek op IMDb”.';
     return;
   }
   ext.items = res.data.items.map((it) => {
@@ -533,9 +768,65 @@ async function runExtSearch() {
   $('#ext-grid').innerHTML = ext.items.map(cardHtml).join('');
 }
 
+// ---------- delen ----------
+const appLink = (it) => `${location.origin}${location.pathname}?t=${encodeURIComponent(keyOf(it))}`;
+function infoLink(it) {
+  return it.imdbId ? `https://www.imdb.com/title/${it.imdbId}/` : `https://www.themoviedb.org/${it.type}/${it.id}`;
+}
+function whereText(it) {
+  if (it.services.length) return 'Op ' + it.services.map((s) => (s === 'netflix' ? 'Netflix' : 'Prime Video')).join(' en ');
+  return it.providers?.length ? `Op ${it.providers.join(', ')}` : '';
+}
+function shareText(it) {
+  const head = `🎬 ${it.title}${it.localTitle && it.localTitle !== it.title ? ` (${it.localTitle})` : ''}${it.year ? ` – ${it.year}` : ''}`;
+  const line2 = [`⭐ IMDb ${fmtScore(it.imdb)}`, whereText(it)].filter(Boolean).join(' · ');
+  return `${head}\n${line2}`;
+}
+function shareBody(it) {
+  return `${shareText(it)}\n${infoLink(it)}\n\nIn Streaming Search: ${appLink(it)}`;
+}
+function shareHtml(it) {
+  const body = encodeURIComponent(shareBody(it));
+  const subject = encodeURIComponent(`Tip: ${it.localTitle || it.title}${it.year ? ` (${it.year})` : ''}`);
+  return `<span class="muted">Delen:</span>
+    ${navigator.share ? '<button class="chip" data-share="native">📤 Delen…</button>' : ''}
+    <a class="chip" href="https://wa.me/?text=${body}" target="_blank" rel="noopener">WhatsApp</a>
+    <a class="chip" href="mailto:?subject=${subject}&body=${body}">E-mail</a>
+    <button class="chip" data-share="copy">🔗 Kopiëren</button>`;
+}
+async function doShare(kind, it) {
+  if (kind === 'native') {
+    try { await navigator.share({ title: it.title, text: `${shareText(it)}\n${infoLink(it)}`, url: appLink(it) }); }
+    catch { /* geannuleerd */ }
+  } else if (kind === 'copy') {
+    try {
+      await navigator.clipboard.writeText(shareBody(it));
+      flash('Gekopieerd. Plak het in een chat of bericht.');
+    } catch {
+      prompt('Kopieer deze tekst:', shareBody(it));
+    }
+  }
+}
+function openSharedTitle() {
+  if (sharedHandled || !sharedKey || !catalog.length) return;
+  const it = getItem(sharedKey);
+  if (!it && !listsLoadedAt) return; // wacht nog op de lijsten
+  sharedHandled = true;
+  history.replaceState(null, '', location.pathname);
+  if (it) openDetail(it);
+  else flash('Deze titel staat niet (meer) in de catalogus.');
+}
+
 // ---------- detailvenster ----------
 const dlg = $('#detail');
 let detailItem = null;
+function familyLine(it) {
+  const users = familyUsers(it);
+  if (isToWatch(lists.get(keyOf(it)))) users.unshift(user.id);
+  if (!users.length) return '';
+  return `<p class="famline"><span class="muted">Op de lijst van:</span> ${users.map((u) =>
+    `<span class="who">${avatarHtml(u, 'xs')} ${esc(u === user.id ? 'ik' : nameOf(u))}</span>`).join('')}</p>`;
+}
 function detailHtml(it) {
   const q = encodeURIComponent(it.localTitle || it.title);
   const links = [
@@ -564,8 +855,10 @@ function detailHtml(it) {
       ${where}
       <p class="genres">${(it.genres || []).map((g) => `<span>${esc(g)}</span>`).join('')}</p>
       <p class="overview">${esc(it.overview) || '<span class="muted">Geen beschrijving beschikbaar.</span>'}</p>
+      <div data-detail-family>${familyLine(it)}</div>
       <div class="myscore"><span class="muted">Mijn score:</span> <span class="stars" data-detail-stars>${starsInput(it)}</span></div>
       <div class="actions big" data-detail-actions>${detailActions(it)}</div>
+      <div class="share">${shareHtml(it)}</div>
       <p class="links">${links}</p>
     </div>
   </form>`;
@@ -573,16 +866,19 @@ function detailHtml(it) {
 function openDetail(it) {
   detailItem = it;
   dlg.innerHTML = detailHtml(it);
-  dlg.showModal();
+  if (!dlg.open) dlg.showModal();
 }
 function refreshDetail(it) {
   if (dlg.open && detailItem && keyOf(detailItem) === keyOf(it)) {
     dlg.querySelector('[data-detail-actions]').innerHTML = detailActions(it);
     dlg.querySelector('[data-detail-stars]').innerHTML = starsInput(it);
+    dlg.querySelector('[data-detail-family]').innerHTML = familyLine(it);
   }
 }
 dlg.addEventListener('click', (e) => {
   if (e.target === dlg) { dlg.close(); return; }
+  const share = e.target.closest('[data-share]');
+  if (share && detailItem) { e.preventDefault(); doShare(share.dataset.share, detailItem); return; }
   const btn = e.target.closest('[data-act]');
   if (btn && detailItem) { e.preventDefault(); handleAction(btn.dataset.act, detailItem, btn); }
 });

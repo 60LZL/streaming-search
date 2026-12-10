@@ -1,6 +1,7 @@
 -- Streaming Search: tabel voor de persoonlijke lijsten (volledige, actuele versie).
 -- Voor een nieuwe installatie: één keer uitvoeren in Supabase → SQL Editor → Run.
--- Bestaande installatie? Voer dan update-2.sql uit.
+-- Bestaande installatie? Voer dan update-2.sql en update-3.sql uit.
+-- Na deze tabel: voer ook update-3.sql uit (profielen, opgeslagen filters, gezinslijst).
 
 create table if not exists public.list_items (
   user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,

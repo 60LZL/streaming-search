@@ -54,6 +54,23 @@
     </form>
   </section>
 
+  <!-- Profiel -->
+  <section id="view-profile" class="view center" hidden>
+    <form id="profile-form" class="panel">
+      <div class="profile-head"><span id="profile-preview"></span><h1>Mijn profiel</h1></div>
+      <label>Naam<input name="name" maxlength="40" required autocomplete="name"></label>
+      <div class="field">
+        <span class="flabel">Kleur van je icoontje</span>
+        <div id="color-list" class="swatches"></div>
+        <button type="button" id="color-random" class="link">🎲 Willekeurige kleur</button>
+      </div>
+      <label class="check"><input type="checkbox" name="share"> Deel mijn te-bekijken-lijst met het gezin</label>
+      <button type="submit" class="primary">Opslaan</button>
+      <button type="button" id="profile-cancel" class="link">Annuleren</button>
+      <p id="profile-msg" class="msg" role="status"></p>
+    </form>
+  </section>
+
   <!-- App -->
   <section id="view-app" class="view" hidden>
     <header class="topbar">
@@ -63,6 +80,7 @@
         <button id="user-btn" class="ghost" aria-haspopup="true"></button>
         <div id="user-menu" class="menu" hidden>
           <p id="user-email" class="menu-email"></p>
+          <button id="btn-profile">🙂 Mijn profiel</button>
           <button id="btn-change-pw">🔑 Wachtwoord wijzigen</button>
           <button id="btn-logout">↪ Afmelden</button>
         </div>
@@ -71,6 +89,11 @@
 
     <details id="filters" class="filters" open>
       <summary>Filters &amp; sorteren <span id="count" class="muted"></span></summary>
+      <div class="presets">
+        <select id="preset-select" aria-label="Opgeslagen filters"><option value="">📁 Opgeslagen filters…</option></select>
+        <button id="preset-save" class="ghost" type="button">💾 Huidige filters opslaan</button>
+        <button id="preset-delete" class="ghost" type="button" hidden>🗑 Verwijderen</button>
+      </div>
       <div class="filter-grid">
         <label>Dienst
           <select id="f-service">
@@ -87,9 +110,17 @@
             <option value="tv">Series</option>
           </select>
         </label>
-        <label>Genre
-          <select id="f-genre"><option value="">Alle genres</option></select>
-        </label>
+        <div class="field">
+          <span class="flabel">Genres</span>
+          <details id="genre-box" class="multi">
+            <summary id="genre-summary">Alle genres</summary>
+            <div class="multi-panel">
+              <label class="check"><input type="checkbox" id="genre-all-mode"> Moet álle gekozen genres hebben</label>
+              <div id="genre-list" class="genre-list"></div>
+              <button type="button" id="genre-clear" class="link">Alle genres</button>
+            </div>
+          </details>
+        </div>
         <label>Jaar van<input id="f-year-from" type="number" inputmode="numeric" placeholder="bv. 2000"></label>
         <label>Jaar tot<input id="f-year-to" type="number" inputmode="numeric" placeholder="bv. 2026"></label>
         <label>Min. IMDb-score
@@ -125,11 +156,15 @@
             <option value="everything">Echt alles</option>
             <option value="unseen">Nog niet gezien</option>
             <option value="towatch">Te bekijken (wil ik zien + opnieuw)</option>
+            <option value="family">Gezinslijst (te bekijken van iedereen)</option>
             <option value="want">Wil ik zien</option>
             <option value="rewatch">Opnieuw zien</option>
             <option value="seen">Gezien</option>
             <option value="nointerest">Geen interesse</option>
           </select>
+        </label>
+        <label>Lijst van
+          <select id="f-member"><option value="">Iedereen</option></select>
         </label>
         <label>Mijn sterren
           <select id="f-mine">
