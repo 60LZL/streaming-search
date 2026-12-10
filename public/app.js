@@ -1,5 +1,9 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { CONFIG } from './config.js';
+import { icon } from './icons.js';
+
+// Gele lijn-icoontjes in de knoppen en menu's
+for (const el of document.querySelectorAll('[data-icon]')) el.outerHTML = icon(el.dataset.icon, 'y');
 
 // Komt de gebruiker binnen via een herstel- of uitnodigingslink? Dan eerst wachtwoord laten kiezen.
 const hash = location.hash || '';
@@ -406,7 +410,7 @@ async function loadPresets() {
   renderPresets();
 }
 function renderPresets(selected = '') {
-  $('#preset-select').innerHTML = '<option value="">📁 Opgeslagen filters…</option>' +
+  $('#preset-select').innerHTML = '<option value="">Opgeslagen filters…</option>' +
     presets.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
   $('#preset-select').value = selected;
   $('#preset-delete').hidden = !selected;
@@ -634,19 +638,20 @@ function familyUsers(it) {
 function chip(act, on, label, title, extra = '') {
   return `<button class="chip ${on ? 'on' : ''} ${extra}" data-act="${act}" title="${title}">${label}</button>`;
 }
+// Lijstknoppen: altijd hetzelfde icoontje per actie; de kleur toont of het aan staat.
 function cardActions(it) {
   const e = entryOf(it);
-  return chip('want', e.status === 'want', e.status === 'want' ? '★ Lijst' : '+ Zien', 'Wil ik zien') +
-    chip('seen', e.status === 'seen', e.status === 'seen' ? '✓ Gezien' : 'Gezien?', 'Gezien', 'seen') +
-    (e.status === 'seen' ? chip('rewatch', e.rewatch, e.rewatch ? '↻ Opnieuw' : '↻', 'Opnieuw zien', 'rewatch') : '') +
-    chip('nointerest', e.status === 'nointerest', '✕', 'Geen interesse', 'nointerest');
+  return chip('want', e.status === 'want', `${icon('bookmark')}${e.status === 'want' ? 'Op lijst' : 'Zien'}`, 'Wil ik zien') +
+    chip('seen', e.status === 'seen', `${icon('check')}Gezien`, 'Gezien', 'seen') +
+    (e.status === 'seen' ? chip('rewatch', e.rewatch, icon('refresh'), 'Opnieuw zien', 'rewatch icon-only') : '') +
+    chip('nointerest', e.status === 'nointerest', icon('eye-off'), 'Geen interesse', 'nointerest icon-only');
 }
 function detailActions(it) {
   const e = entryOf(it);
-  return chip('want', e.status === 'want', e.status === 'want' ? '★ Op mijn lijst' : '+ Wil ik zien', 'Wil ik zien') +
-    chip('seen', e.status === 'seen', '✓ Gezien', 'Gezien', 'seen') +
-    chip('rewatch', e.rewatch, '↻ Opnieuw zien', 'Al gezien, maar wil ik opnieuw zien', 'rewatch') +
-    chip('nointerest', e.status === 'nointerest', '✕ Geen interesse', 'Geen interesse', 'nointerest');
+  return chip('want', e.status === 'want', `${icon('bookmark')}${e.status === 'want' ? 'Op mijn lijst' : 'Wil ik zien'}`, 'Wil ik zien') +
+    chip('seen', e.status === 'seen', `${icon('check')}Gezien`, 'Gezien', 'seen') +
+    chip('rewatch', e.rewatch, `${icon('refresh')}Opnieuw zien`, 'Al gezien, maar wil ik opnieuw zien', 'rewatch') +
+    chip('nointerest', e.status === 'nointerest', `${icon('eye-off')}Geen interesse`, 'Geen interesse', 'nointerest');
 }
 function starsInput(it) {
   const r = entryOf(it).rating || 0;
@@ -789,10 +794,10 @@ function shareHtml(it) {
   const body = encodeURIComponent(shareBody(it));
   const subject = encodeURIComponent(`Tip: ${it.localTitle || it.title}${it.year ? ` (${it.year})` : ''}`);
   return `<span class="muted">Delen:</span>
-    ${navigator.share ? '<button class="chip" data-share="native">📤 Delen…</button>' : ''}
-    <a class="chip" href="https://wa.me/?text=${body}" target="_blank" rel="noopener">WhatsApp</a>
-    <a class="chip" href="mailto:?subject=${subject}&body=${body}">E-mail</a>
-    <button class="chip" data-share="copy">🔗 Kopiëren</button>`;
+    ${navigator.share ? `<button class="chip" data-share="native">${icon('share', 'y')}Delen…</button>` : ''}
+    <a class="chip" href="https://wa.me/?text=${body}" target="_blank" rel="noopener">${icon('brand-whatsapp', 'y')}WhatsApp</a>
+    <a class="chip" href="mailto:?subject=${subject}&body=${body}">${icon('mail', 'y')}E-mail</a>
+    <button class="chip" data-share="copy">${icon('link', 'y')}Kopiëren</button>`;
 }
 async function doShare(kind, it) {
   if (kind === 'native') {

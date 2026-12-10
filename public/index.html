@@ -62,7 +62,7 @@
       <div class="field">
         <span class="flabel">Kleur van je icoontje</span>
         <div id="color-list" class="swatches"></div>
-        <button type="button" id="color-random" class="link">🎲 Willekeurige kleur</button>
+        <button type="button" id="color-random" class="link btn-ic"><span data-icon="dice-5"></span>Willekeurige kleur</button>
       </div>
       <label class="check"><input type="checkbox" name="share"> Deel mijn te-bekijken-lijst met het gezin</label>
       <button type="submit" class="primary">Opslaan</button>
@@ -80,19 +80,19 @@
         <button id="user-btn" class="ghost" aria-haspopup="true"></button>
         <div id="user-menu" class="menu" hidden>
           <p id="user-email" class="menu-email"></p>
-          <button id="btn-profile">🙂 Mijn profiel</button>
-          <button id="btn-change-pw">🔑 Wachtwoord wijzigen</button>
-          <button id="btn-logout">↪ Afmelden</button>
+          <button id="btn-profile"><span data-icon="user-circle"></span>Mijn profiel</button>
+          <button id="btn-change-pw"><span data-icon="key"></span>Wachtwoord wijzigen</button>
+          <button id="btn-logout"><span data-icon="logout"></span>Afmelden</button>
         </div>
       </div>
     </header>
 
     <details id="filters" class="filters" open>
-      <summary>Filters &amp; sorteren <span id="count" class="muted"></span></summary>
+      <summary><span data-icon="adjustments-horizontal"></span>Filters &amp; sorteren <span id="count" class="muted"></span></summary>
       <div class="presets">
-        <select id="preset-select" aria-label="Opgeslagen filters"><option value="">📁 Opgeslagen filters…</option></select>
-        <button id="preset-save" class="ghost" type="button">💾 Huidige filters opslaan</button>
-        <button id="preset-delete" class="ghost" type="button" hidden>🗑 Verwijderen</button>
+        <div class="preset-pick"><span data-icon="folder"></span><select id="preset-select" aria-label="Opgeslagen filters"><option value="">Opgeslagen filters…</option></select></div>
+        <button id="preset-save" class="ghost btn-ic" type="button"><span data-icon="device-floppy"></span>Huidige filters opslaan</button>
+        <button id="preset-delete" class="ghost btn-ic" type="button" hidden><span data-icon="trash"></span>Verwijderen</button>
       </div>
       <div class="filter-grid">
         <label>Dienst
@@ -193,7 +193,7 @@
             <option value="asc">Laag → hoog</option>
           </select>
         </label>
-        <button id="f-reset" class="ghost" type="button">Filters wissen</button>
+        <button id="f-reset" class="ghost btn-ic" type="button"><span data-icon="filter-off"></span>Filters wissen</button>
       </div>
     </details>
 

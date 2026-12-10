@@ -181,12 +181,12 @@ label.check input { width: auto; accent-color: var(--accent); }
 
 /* ---- opgeslagen filters ---- */
 .presets { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px; }
-.presets select { width: auto; min-width: 220px; flex: 1 1 220px; max-width: 360px; }
+.presets select { width: 100%; min-width: 0; }
 
 /* ---- meerdere genres ---- */
-.multi { position: relative; }
+.multi { position: relative; width: 100%; display: block; }
 .multi summary {
-  list-style: none; cursor: pointer; background: var(--panel2); border: 1px solid var(--line);
+  display: block; font-weight: 400; list-style: none; cursor: pointer; background: var(--panel2); border: 1px solid var(--line);
   border-radius: 8px; padding: 9px 28px 9px 10px; color: var(--text); white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; position: relative;
 }
@@ -204,6 +204,18 @@ label.check input { width: auto; accent-color: var(--accent); }
 .share { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .share a.chip { text-decoration: none; color: var(--text); }
 
+/* ---- lijn-icoontjes ---- */
+.ic { width: 18px; height: 18px; flex: none; vertical-align: -4px; }
+.ic.y { color: var(--accent); }
+.btn-ic, .menu button, .chip, #filters > summary { display: inline-flex; align-items: center; gap: 7px; }
+.menu button { display: flex; gap: 10px; }
+.chip .ic { width: 15px; height: 15px; }
+.chip.icon-only { padding: 5px 8px; }
+.chip:not(.on) .ic:not(.y) { color: var(--muted); }
+.preset-pick { position: relative; flex: 1 1 220px; max-width: 360px; display: flex; }
+.preset-pick .ic { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.preset-pick select { padding-left: 36px; max-width: none; }
+
 .footer { padding: 24px 16px 40px; color: var(--muted); font-size: 12px; text-align: center; }
 
 @media (max-width: 700px) {
@@ -217,6 +229,6 @@ label.check input { width: auto; accent-color: var(--accent); }
   .dposter { max-height: 300px; object-position: top; }
   .chip { padding: 5px 8px; }
   .uname { display: none; }
-  .presets select { min-width: 0; max-width: none; }
+  .preset-pick { max-width: none; }
   .multi-panel { width: min(320px, calc(100vw - 40px)); }
 }
