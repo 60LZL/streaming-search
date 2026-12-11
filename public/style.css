@@ -54,6 +54,15 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1
 .brand img { width: 30px; height: 30px; border-radius: 7px; }
 #q { flex: 1; max-width: 520px; border-radius: 999px; padding: 9px 16px; }
 .user { position: relative; margin-left: auto; }
+.bell-wrap { margin-left: auto; }
+.bell-wrap:not([hidden]) + .user { margin-left: 0; }
+.icon-btn { position: relative; display: inline-grid; place-items: center; width: 42px; height: 42px; padding: 0; border-radius: 50%; }
+.icon-btn .ic { width: 22px; height: 22px; vertical-align: 0; }
+.badge {
+  position: absolute; top: -3px; right: -3px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px;
+  background: #e5484d; color: #fff; font-size: 11.5px; font-weight: 700; line-height: 19px; text-align: center;
+  border: 2px solid var(--bg, #0f1115);
+}
 .menu {
   position: absolute; right: 0; top: calc(100% + 6px); background: var(--panel); border: 1px solid var(--line);
   border-radius: 10px; padding: 6px; display: grid; min-width: 200px; box-shadow: 0 10px 30px rgba(0,0,0,.5);
@@ -111,7 +120,11 @@ main { padding: 16px; }
 dialog {
   border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--text);
   padding: 0; width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px); overflow: hidden;
 }
+dialog[open] { display: flex; flex-direction: column; }
+.dscroll { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; min-height: 0; }
+html:has(dialog[open]), html:has(dialog[open]) body { overflow: hidden; }
 dialog::backdrop { background: rgba(0,0,0,.7); }
 .detail { display: grid; grid-template-columns: 240px 1fr; position: relative; }
 .detail.noimg { grid-template-columns: 1fr; }
@@ -128,9 +141,12 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 .links { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px !important; }
 .links a { color: var(--accent); }
 .close {
-  position: absolute; right: 10px; top: 10px; z-index: 2; width: 34px; height: 34px; border-radius: 50%;
-  border: 0; background: rgba(0,0,0,.6); font-size: 16px;
+  position: absolute; right: 10px; top: 10px; z-index: 3; width: 44px; height: 44px; border-radius: 50%;
+  border: 1px solid rgba(245,197,24,.45); background: rgba(0,0,0,.75); padding: 0;
+  display: grid; place-items: center; cursor: pointer; touch-action: manipulation;
 }
+.close .ic { width: 24px; height: 24px; vertical-align: 0; }
+.dbody h2 { padding-right: 48px; }
 
 /* ---- eigen sterren ---- */
 .myscore { display: flex; align-items: center; gap: 8px; }
@@ -177,7 +193,13 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 .swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; padding: 0; }
 .swatch.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg) inset; }
 label.check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 14px; cursor: pointer; }
-label.check input { width: auto; accent-color: var(--accent); }
+label.check input { width: auto; accent-color: var(--accent); flex: none; }
+.notify { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px 14px; margin: 0; display: grid; gap: 10px; }
+.notify legend { display: flex; gap: 6px; align-items: center; padding: 0 6px; font-size: 14px; color: var(--text); }
+.notify-opts { display: grid; gap: 8px; padding-left: 4px; }
+.notify-opts .flabel { margin-top: 4px; }
+.notify-opts.off { opacity: .45; }
+.notify .small { font-size: 12.5px; margin: 2px 0 0; }
 
 /* ---- opgeslagen filters ---- */
 .presets { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 12px; }
@@ -227,8 +249,46 @@ label.check input { width: auto; accent-color: var(--accent); }
   .grid { gap: 10px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .detail { grid-template-columns: 1fr; }
   .dposter { max-height: 300px; object-position: top; }
+  dialog {
+    margin-top: calc(env(safe-area-inset-top, 0px) + 56px);
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 76px);
+  }
+  .close { right: 8px; top: 8px; width: 48px; height: 48px; }
+  .close .ic { width: 26px; height: 26px; }
   .chip { padding: 5px 8px; }
   .uname { display: none; }
   .preset-pick { max-width: none; }
   .multi-panel { width: min(320px, calc(100vw - 40px)); }
 }
+
+/* ---- meldingen ---- */
+.notif-dlg { width: min(520px, calc(100vw - 24px)); }
+.notif-head { padding: 20px 66px 6px 20px; }
+.notif-head h2 { margin: 0; font-size: 20px; display: flex; gap: 8px; align-items: center; }
+.notif-head h2 .ic { width: 22px; height: 22px; vertical-align: 0; }
+.notif-list { list-style: none; margin: 0; padding: 6px 12px; display: grid; gap: 8px; }
+.notif {
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 12px;
+  background: var(--panel2); border: 1px solid var(--line);
+}
+.notif.unread { border-color: rgba(245,197,24,.55); }
+.nt-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.nt-main p { margin: 0; font-size: 14px; }
+.nt-main .small { font-size: 12.5px; }
+.nt-title { background: none; border: 0; padding: 0; text-align: left; font-weight: 700; font-size: 15px; color: var(--text); }
+button.nt-title { color: var(--accent); cursor: pointer; }
+.nt-del { flex: none; background: none; border: 1px solid var(--line); border-radius: 50%; width: 40px; height: 40px; display: grid; place-items: center; padding: 0; }
+.nt-del .ic { vertical-align: 0; }
+.notif-empty { padding: 18px 8px; text-align: center; }
+.notif-foot { display: flex; justify-content: flex-end; padding: 8px 12px 16px; }
+.notif-pop {
+  position: fixed; left: 50%; transform: translateX(-50%); z-index: 50;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: min(520px, calc(100vw - 24px));
+  display: flex; gap: 10px; align-items: center; padding: 12px 10px 12px 14px; border-radius: 14px;
+  background: var(--panel); border: 1px solid rgba(245,197,24,.55); box-shadow: 0 12px 34px rgba(0,0,0,.6);
+}
+.notif-pop > .ic { width: 22px; height: 22px; vertical-align: 0; }
+.np-text { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 14px; }
+.np-text span { color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.np-close { background: none; border: 0; padding: 4px; display: grid; place-items: center; }
+.notif-pop .chip { flex: none; }

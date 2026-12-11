@@ -114,7 +114,8 @@ function avatarHtml(uid, size = '', override) {
 }
 
 async function loadProfiles() {
-  const { data, error } = await sb.from('profiles').select('user_id, display_name, color, share_watchlist');
+  // select('*'): werkt met en zonder de meldingskolommen (update-4.sql)
+  const { data, error } = await sb.from('profiles').select('*');
   if (error) { console.warn(error); renderUser(); return; }
   profiles = new Map(data.map((p) => [p.user_id, p]));
   if (!profiles.has(user.id)) {
@@ -147,6 +148,15 @@ function openProfile() {
   const form = $('#profile-form');
   form.elements.name.value = p.display_name;
   form.elements.share.checked = p.share_watchlist !== false;
+  // Meldingen: enkel tonen als de database de kolommen al heeft (na update-4.sql).
+  const hasNotify = 'notify_enabled' in p;
+  $('#notify-box').hidden = !hasNotify;
+  if (hasNotify) {
+    form.elements.notify.checked = !!p.notify_enabled;
+    form.elements.scope.value = p.notify_scope === 'all' ? 'all' : 'ours';
+    form.elements.rent.value = p.notify_rent ? '1' : '0';
+    syncNotify();
+  }
   profileColor = p.color;
   renderSwatches();
   $('#profile-msg').textContent = '';
@@ -169,6 +179,12 @@ $('#color-random').addEventListener('click', () => {
   renderSwatches();
 });
 $('#profile-form').elements.name.addEventListener('input', renderSwatches);
+function syncNotify() {
+  const on = $('#profile-form').elements.notify.checked;
+  $('#notify-opts').classList.toggle('off', !on);
+  for (const el of $('#notify-opts').querySelectorAll('input')) el.disabled = !on;
+}
+$('#profile-form').elements.notify.addEventListener('change', syncNotify);
 $('#profile-cancel').addEventListener('click', () => showView('app'));
 $('#profile-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -180,10 +196,17 @@ $('#profile-form').addEventListener('submit', async (e) => {
     share_watchlist: form.elements.share.checked,
     updated_at: new Date().toISOString(),
   };
+  const wasNotify = !!profiles.get(user.id)?.notify_enabled;
+  if (!$('#notify-box').hidden) {
+    row.notify_enabled = form.elements.notify.checked;
+    row.notify_scope = form.elements.scope.value === 'all' ? 'all' : 'ours';
+    row.notify_rent = form.elements.rent.value === '1';
+  }
   $('#profile-msg').textContent = 'Bezig…';
   const { error } = await sb.from('profiles').upsert(row, { onConflict: 'user_id' });
   if (error) { $('#profile-msg').textContent = `Opslaan niet gelukt: ${error.message}`; return; }
   profiles.set(user.id, row);
+  if (row.notify_enabled && !wasNotify) addTestNotification();
   renderUser();
   fillMembers();
   showView('app');
@@ -226,7 +249,7 @@ function handleSession(session) {
   if (lastUserId !== user.id) {
     lastUserId = user.id;
     renderUser();
-    loadProfiles().then(() => loadLists());
+    loadProfiles().then(() => { loadLists(); loadNotifications(); });
     loadPresets();
   }
   if (!catalogLoaded) loadCatalog();
@@ -337,6 +360,7 @@ async function loadLists() {
 // Gezinslijst verversen als de app terug op de voorgrond komt.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && user && Date.now() - listsLoadedAt > 60000) loadLists();
+  if (document.visibilityState === 'visible' && user && Date.now() - notesLoadedAt > 30000) loadNotifications();
 });
 
 function compactMeta(it) {
@@ -822,6 +846,130 @@ function openSharedTitle() {
   else flash('Deze titel staat niet (meer) in de catalogus.');
 }
 
+// ---------- meldingen ----------
+// Tabel notifications (update-4.sql). Zolang die er niet is, blijft het belletje verborgen.
+let notes = [];
+let notesLoadedAt = 0;
+let popTimer;
+const POPPED_KEY = 'ss-notif-popped';
+const notifDlg = $('#notif-dlg');
+notifDlg.querySelector('[data-close]').innerHTML = icon('x', 'y');
+const TEST_TEXT = 'Zo ziet een melding eruit. Wordt een titel uit je te-bekijken-lijst beschikbaar, dan verschijnt hij hier. Je kunt deze melding verwijderen.';
+
+async function loadNotifications() {
+  if (!user) return;
+  notesLoadedAt = Date.now();
+  const { data, error } = await sb.from('notifications')
+    .select('id, kind, media_type, tmdb_id, title, year, where_text, created_at, read_at')
+    .order('created_at', { ascending: false }).limit(100);
+  if (error) { $('#bell-wrap').hidden = true; return; }
+  notes = data || [];
+  $('#bell-wrap').hidden = false;
+  renderBell();
+  if (notifDlg.open) renderNotes(); else popNew();
+}
+async function addTestNotification() {
+  const { error } = await sb.from('notifications').insert({ kind: 'test', title: 'Testmelding', where_text: TEST_TEXT });
+  if (error) { console.warn(error); return; }
+  loadNotifications();
+}
+function renderBell() {
+  const n = notes.filter((x) => !x.read_at).length;
+  const b = $('#bell-count');
+  b.textContent = n > 9 ? '9+' : String(n);
+  b.hidden = n === 0;
+  $('#bell-btn').setAttribute('aria-label', n ? `Meldingen (${n} nieuw)` : 'Meldingen');
+}
+function noteHead(n) {
+  return n.kind === 'test' ? 'Testmelding' : `Nu beschikbaar: ${esc(n.title)}`;
+}
+function popNew() {
+  let popped;
+  try { popped = new Set(JSON.parse(localStorage.getItem(POPPED_KEY) || '[]')); } catch { popped = new Set(); }
+  const fresh = notes.filter((n) => !n.read_at && !popped.has(n.id));
+  if (!fresh.length) return;
+  fresh.forEach((n) => popped.add(n.id));
+  try { localStorage.setItem(POPPED_KEY, JSON.stringify([...popped].slice(-300))); } catch { /* privémodus */ }
+  const one = fresh.length === 1 ? fresh[0] : null;
+  const pop = $('#notif-pop');
+  pop.innerHTML = `${icon('bell', 'y')}
+    <div class="np-text"><strong>${one ? noteHead(one) : `${fresh.length} nieuwe meldingen`}</strong>
+      ${one?.where_text ? `<span>${one.kind === 'available' ? 'Te zien op: ' : ''}${esc(one.where_text)}</span>` : ''}</div>
+    <button type="button" class="chip" data-pop-open>Bekijken</button>
+    <button type="button" class="np-close" data-pop-close aria-label="Sluiten">${icon('x', 'y')}</button>`;
+  pop.hidden = false;
+  clearTimeout(popTimer);
+  popTimer = setTimeout(() => { pop.hidden = true; }, 15000);
+}
+$('#notif-pop').addEventListener('click', (e) => {
+  if (e.target.closest('[data-pop-open]')) openNotes();
+  else if (e.target.closest('[data-pop-close]')) $('#notif-pop').hidden = true;
+});
+function fmtWhen(ts) {
+  const d = new Date(ts);
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 864e5);
+  if (diff === 0) return `vandaag om ${d.toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit' })}`;
+  if (diff === 1) return 'gisteren';
+  return d.toLocaleDateString('nl-BE', { day: 'numeric', month: 'long', year: diff > 300 ? 'numeric' : undefined });
+}
+function renderNotes() {
+  const off = profiles.get(user.id)?.notify_enabled === false;
+  $('#notif-list').innerHTML = notes.length ? notes.map((n) => `
+    <li class="notif ${n.read_at ? '' : 'unread'}" data-id="${esc(n.id)}">
+      <div class="nt-main">
+        ${n.media_type
+          ? `<button type="button" class="nt-title" data-open>${esc(n.title)}${n.year ? ` <span class="muted">(${esc(n.year)})</span>` : ''}</button>`
+          : `<strong class="nt-title">${esc(n.title)}</strong>`}
+        ${n.where_text ? `<p>${n.kind === 'available' ? 'Nu te zien op: ' : ''}${esc(n.where_text)}</p>` : ''}
+        <p class="muted small">${fmtWhen(n.created_at)}</p>
+      </div>
+      <button type="button" class="nt-del" data-del aria-label="Melding verwijderen">${icon('trash', 'y')}</button>
+    </li>`).join('')
+    : `<li class="notif-empty muted">Geen meldingen.${off ? ' Meldingen staan uit; zet ze aan via Mijn profiel.' : ''}</li>`;
+  $('#notif-clear').hidden = !notes.length;
+}
+async function openNotes() {
+  $('#notif-pop').hidden = true;
+  renderNotes();
+  if (!notifDlg.open) notifDlg.showModal();
+  const unread = notes.filter((n) => !n.read_at).map((n) => n.id);
+  if (!unread.length) return;
+  const now = new Date().toISOString();
+  const { error } = await sb.from('notifications').update({ read_at: now }).in('id', unread);
+  if (error) { console.warn(error); return; }
+  notes.forEach((n) => { if (!n.read_at) n.read_at = now; }); // markering in de lijst blijft tot het venster sluit
+  renderBell();
+}
+$('#bell-btn').addEventListener('click', openNotes);
+notifDlg.addEventListener('close', () => { if (!$('#bell-wrap').hidden) renderNotes(); });
+notifDlg.addEventListener('click', async (e) => {
+  if (e.target === notifDlg || e.target.closest('[data-close]')) { notifDlg.close(); return; }
+  const li = e.target.closest('.notif');
+  if (!li) return;
+  const n = notes.find((x) => x.id === li.dataset.id);
+  if (!n) return;
+  if (e.target.closest('[data-del]')) {
+    const { error } = await sb.from('notifications').delete().eq('id', n.id);
+    if (error) { flash('Verwijderen niet gelukt.'); return; }
+    notes = notes.filter((x) => x.id !== n.id);
+    renderNotes(); renderBell();
+  } else if (e.target.closest('[data-open]')) {
+    const it = getItem(`${n.media_type}:${n.tmdb_id}`);
+    if (!it) { flash('Deze titel staat niet meer in de catalogus of in je lijst.'); return; }
+    notifDlg.close();
+    openDetail(it);
+  }
+});
+$('#notif-clear').addEventListener('click', async () => {
+  if (!notes.length || !confirm('Alle meldingen verwijderen?')) return;
+  const ids = notes.map((n) => n.id);
+  const { error } = await sb.from('notifications').delete().in('id', ids);
+  if (error) { flash('Verwijderen niet gelukt.'); return; }
+  notes = [];
+  renderNotes(); renderBell();
+});
+
 // ---------- detailvenster ----------
 const dlg = $('#detail');
 let detailItem = null;
@@ -849,8 +997,8 @@ function detailHtml(it) {
   const where = it.services.length ? '' : `<p class="where">${it.providers?.length
     ? `In België te zien op: ${esc(it.providers.join(', '))}`
     : 'Niet beschikbaar op een streamingabonnement in België (volgens JustWatch).'}</p>`;
-  return `<form method="dialog" class="detail ${it.poster ? '' : 'noimg'}">
-    <button class="close" aria-label="Sluiten">✕</button>
+  return `<button type="button" class="close" aria-label="Sluiten">${icon('x', 'y')}</button>
+  <div class="dscroll"><form method="dialog" class="detail ${it.poster ? '' : 'noimg'}">
     ${it.poster ? `<img class="dposter" src="${IMG}w500${it.poster}" alt="">` : ''}
     <div class="dbody">
       <h2>${esc(it.title)}</h2>
@@ -866,7 +1014,7 @@ function detailHtml(it) {
       <div class="share">${shareHtml(it)}</div>
       <p class="links">${links}</p>
     </div>
-  </form>`;
+  </form></div>`;
 }
 function openDetail(it) {
   detailItem = it;
@@ -881,7 +1029,7 @@ function refreshDetail(it) {
   }
 }
 dlg.addEventListener('click', (e) => {
-  if (e.target === dlg) { dlg.close(); return; }
+  if (e.target === dlg || e.target.closest('.close')) { dlg.close(); return; }
   const share = e.target.closest('[data-share]');
   if (share && detailItem) { e.preventDefault(); doShare(share.dataset.share, detailItem); return; }
   const btn = e.target.closest('[data-act]');

@@ -65,6 +65,19 @@
         <button type="button" id="color-random" class="link btn-ic"><span data-icon="dice-5"></span>Willekeurige kleur</button>
       </div>
       <label class="check"><input type="checkbox" name="share"> Deel mijn te-bekijken-lijst met het gezin</label>
+      <fieldset id="notify-box" class="notify" hidden>
+        <legend><span data-icon="bell"></span>Meldingen</legend>
+        <label class="check"><input type="checkbox" name="notify"> Meld het als een titel uit mijn te-bekijken-lijst beschikbaar wordt</label>
+        <div id="notify-opts" class="notify-opts">
+          <span class="flabel">Waar?</span>
+          <label class="check"><input type="radio" name="scope" value="ours"> Enkel op onze diensten (Netflix en Prime Video)</label>
+          <label class="check"><input type="radio" name="scope" value="all"> Op alle streamingdiensten in België</label>
+          <span class="flabel">Hoe?</span>
+          <label class="check"><input type="radio" name="rent" value="0"> Enkel in een abonnement</label>
+          <label class="check"><input type="radio" name="rent" value="1"> Ook huren of kopen</label>
+          <p class="muted small">Elke nacht gecontroleerd. Nieuwe meldingen zie je bij het belletje bovenaan in de app.</p>
+        </div>
+      </fieldset>
       <button type="submit" class="primary">Opslaan</button>
       <button type="button" id="profile-cancel" class="link">Annuleren</button>
       <p id="profile-msg" class="msg" role="status"></p>
@@ -76,6 +89,9 @@
     <header class="topbar">
       <div class="brand"><img src="icons/icon-192.png" alt=""><span>Streaming Search</span></div>
       <input id="q" type="search" placeholder="Zoek een titel…" autocomplete="off">
+      <div id="bell-wrap" class="bell-wrap" hidden>
+        <button id="bell-btn" class="ghost icon-btn" aria-label="Meldingen"><span data-icon="bell"></span><span id="bell-count" class="badge" hidden></span></button>
+      </div>
       <div class="user">
         <button id="user-btn" class="ghost" aria-haspopup="true"></button>
         <div id="user-menu" class="menu" hidden>
@@ -225,6 +241,15 @@
   </section>
 
   <dialog id="detail"></dialog>
+  <dialog id="notif-dlg" class="notif-dlg" aria-labelledby="notif-title">
+    <button type="button" class="close" aria-label="Sluiten" data-close></button>
+    <div class="dscroll">
+      <div class="notif-head"><h2 id="notif-title"><span data-icon="bell"></span>Meldingen</h2></div>
+      <ul id="notif-list" class="notif-list"></ul>
+      <div class="notif-foot"><button type="button" id="notif-clear" class="chip"><span data-icon="trash"></span>Alles verwijderen</button></div>
+    </div>
+  </dialog>
+  <div id="notif-pop" class="notif-pop" role="status" hidden></div>
 
   <script type="module" src="app.js"></script>
 </body>
