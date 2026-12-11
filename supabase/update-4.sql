@@ -81,9 +81,14 @@ select u.id, 'test', 'Testmelding',
 from auth.users u
 where not exists (select 1 from public.notifications n where n.user_id = u.id and n.kind = 'test');
 
--- 5. Elke nacht om 05:23 UTC (06:23 Belgische wintertijd) de Edge Function starten
+-- 5. Rechten voor de Edge Function (service role); dit project geeft die niet automatisch
+grant select on public.profiles, public.list_items to service_role;
+grant select, insert, update, delete on public.notify_state, public.notify_runs, public.notifications to service_role;
+grant usage, select on sequence public.notify_runs_id_seq to service_role;
+
+-- 6. Elke nacht om 05:23 UTC (06:23 Belgische wintertijd) de Edge Function starten
 create extension if not exists pg_cron;
-create extension if not exists pg_net;
+create extension if not exists pg_net schema extensions;
 
 select cron.unschedule(jobid) from cron.job where jobname = 'notify-availability';
 select cron.schedule(

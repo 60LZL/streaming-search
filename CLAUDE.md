@@ -22,13 +22,24 @@ Live: https://60lzl.github.io/streaming-search/
 - Supabase-project `streaming-search` (ref `uupevvwiprntxrrjbicv`, eu-central-1):
   - `list_items` – per gebruiker per titel: `status` (want/seen/nointerest), `rewatch`,
     `rating` (1–5), `meta` (titelgegevens, zodat titels buiten de catalogus zichtbaar blijven)
-  - `profiles` – naam, kleur van het icoontje, `share_watchlist`
+  - `profiles` – naam, kleur van het icoontje, `share_watchlist`, meldingen
+    (`notify_enabled`, `notify_scope` ours/all, `notify_rent`)
+  - `notifications` – meldingen in de app (belletje). Gebruiker: eigen lezen, `read_at` zetten,
+    verwijderen, en alleen een testmelding aanmaken. Echte meldingen maakt enkel de Edge Function.
+  - `notify_state` (laatst gekende beschikbaarheid per gebruiker/titel) en `notify_runs` (logboek
+    + rem van 6 uur): RLS aan zonder policies, enkel voor de service role.
   - `saved_filters` – opgeslagen filters per gebruiker
   - Edge Function `tmdb-search` (zoeken buiten Netflix/Prime), Secret `TMDB_TOKEN`
+  - Edge Function `notify-availability` (verify_jwt uit, eigen rem): elke nacht om 05:23 UTC via
+    pg_cron + pg_net. Meldt alleen de overgang "niet beschikbaar → beschikbaar"; de eerste run
+    of gewijzigde instellingen leggen enkel een nulmeting vast.
+  - **Let op:** dit project geeft `service_role` niet automatisch rechten op nieuwe tabellen;
+    zet `grant ... to service_role` expliciet als een Edge Function een tabel gebruikt.
+    `pg_net` staat in het schema `extensions`.
   - Row Level Security overal aan. Gezinsleden zien elkaars "wil ik zien"/"opnieuw zien"
     als `share_watchlist` aan staat; wijzigen kan alleen de eigenaar.
   - Registratie staat uit; accounts via Authentication → Users → Create new user (Auto Confirm).
-- SQL-bestanden in `supabase/`: `setup.sql`, `update-2.sql`, `update-3.sql` (allemaal uitgevoerd).
+- SQL-bestanden in `supabase/`: `setup.sql`, `update-2.sql` t.e.m. `update-4.sql` (allemaal uitgevoerd).
   Nieuwe databasewijzigingen: als nieuw bestand `update-N.sql` én via de Supabase-connector.
 
 ## Werkwijze
