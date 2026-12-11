@@ -6,6 +6,8 @@ on:
   workflow_dispatch:        # handmatig starten via het tabblad Actions
   push:
     branches: [main]
+    paths-ignore:            # tekstbestanden zoals CLAUDE.md en README.md vragen geen nieuwe publicatie
+      - '**.md'
 
 permissions:
   contents: read
