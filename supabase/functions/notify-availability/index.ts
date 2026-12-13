@@ -36,6 +36,7 @@ function serverKey() {
   } catch { /* geen nieuwe sleutels */ }
   return env('SUPABASE_SERVICE_ROLE_KEY');
 }
+const keyKind = () => (serverKey().startsWith('sb_secret_') ? 'nieuw' : 'oud');
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -100,7 +101,7 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { /* lege body */ }
   if (body?.ping === true) {
     const { error: pingErr } = await db.from('notify_runs').select('id').limit(1);
-    return json({ ok: !pingErr, ping: true }, pingErr ? 500 : 200);
+    return json({ ok: !pingErr, ping: true, sleutel: keyKind() }, pingErr ? 500 : 200);
   }
 
   // Rem: hoogstens één run per 6 uur.
