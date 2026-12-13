@@ -1,14 +1,20 @@
 // Supabase Edge Function "tmdb-search"
 // Zoekt films en series bij TMDB, ook als ze niet op Netflix of Prime staan.
-// Alleen aangemelde gebruikers van de app kunnen deze functie aanroepen.
+// Alleen aangemelde gebruikers van de app kunnen deze functie aanroepen: de functie
+// controleert zelf het login-token bij Supabase Auth. De publieke (anon/publishable) sleutel
+// alleen volstaat niet.
 // Nodig: Edge Function Secret TMDB_TOKEN (hetzelfde token als in GitHub).
+// SUPABASE_URL en SUPABASE_ANON_KEY zijn er automatisch.
+
+import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const TMDB = 'https://api.themoviedb.org/3';
 const REGION = 'BE';
 const LANG = 'nl-BE';
 
 const cors = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': 'https://60lzl.github.io',
+  'Vary': 'Origin',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -69,8 +75,24 @@ async function details(hit: any) {
   };
 }
 
+// Geeft de gebruiker terug als het meegestuurde token een geldige login is, anders null.
+async function signedInUser(req: Request) {
+  const auth = req.headers.get('Authorization') ?? '';
+  const jwt = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!jwt || jwt.startsWith('sb_')) return null;
+  const url = (Deno.env.get('SUPABASE_URL') ?? '').trim();
+  const key = (Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
+  if (!url || !key) return null;
+  const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data, error } = await sb.auth.getUser(jwt);
+  if (error || !data?.user) return null;
+  return data.user;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method !== 'POST') return json({ error: 'Alleen POST' }, 405);
+  if (!(await signedInUser(req))) return json({ error: 'Niet aangemeld' }, 401);
   token = (Deno.env.get('TMDB_TOKEN') ?? '').trim();
   bearer = token.length > 40;
   if (!token) return json({ error: 'TMDB_TOKEN ontbreekt bij de Edge Function Secrets' }, 500);
