@@ -45,6 +45,8 @@ Live: https://60lzl.github.io/streaming-search/
     en in de app opgeschoond door `cleanMeta()`. Nieuwe velden in `meta`? Pas beide aan.
   - Edge Functions lezen sleutels uit `SUPABASE_SECRET_KEYS` / `SUPABASE_PUBLISHABLE_KEYS` (met de oude
     `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_ANON_KEY` als terugval); niets gebruikt nog de legacy keys.
+- Filter Dienst: `ours` = Netflix + Prime (standaard), `all` = Alles, `netflix`, `prime`, `other`.
+  Filters staan in localStorage `ss-filters-v4`; v3 met `all` wordt bij het laden `ours`.
 - `public/index.html` heeft een Content-Security-Policy: nieuwe externe bronnen (scripts, afbeeldingen,
   verbindingen) moeten daar eerst toegevoegd worden.
 - SQL-bestanden in `supabase/`: `setup.sql`, `update-2.sql` t.e.m. `update-5.sql` (allemaal uitgevoerd).

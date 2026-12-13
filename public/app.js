@@ -18,9 +18,9 @@ const sb = createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, {
 const $ = (sel) => document.querySelector(sel);
 const IMG = 'https://image.tmdb.org/t/p/';
 const PAGE = 48;
-const FILTER_KEY = 'ss-filters-v3';
+const FILTER_KEY = 'ss-filters-v4';
 const DEFAULTS = {
-  q: '', service: 'all', type: 'all', genres: [], genreAll: false, yearFrom: '', yearTo: '',
+  q: '', service: 'ours', type: 'all', genres: [], genreAll: false, yearFrom: '', yearTo: '',
   score: '0', votes: '1000', runtime: '0', list: 'all', member: '', mine: '', sort: 'imdb', dir: 'desc',
 };
 // Lijstfilters waarbij het minimum aantal stemmen niet telt (eigen lijsten tonen alles).
@@ -98,8 +98,16 @@ function loadFilters() {
   try {
     const saved = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null');
     if (saved) return normalizeFilters(saved);
-    const old = JSON.parse(localStorage.getItem('ss-filters-v2') || '{}');
-    return normalizeFilters({ ...old, genres: old.genre ? [old.genre] : [] });
+    // Oudere versies: dienst 'all' heette "Netflix + Prime" maar filterde niet. De huidige
+    // weergave krijgt daarom de nieuwe keuze 'ours' (alleen Netflix + Prime). Opgeslagen
+    // filters (presets) houden 'all', dat nu "Alles" heet: die tonen dus hetzelfde als voorheen.
+    const v3 = JSON.parse(localStorage.getItem('ss-filters-v3') || 'null');
+    const old = v3 || (() => {
+      const v2 = JSON.parse(localStorage.getItem('ss-filters-v2') || '{}');
+      return { ...v2, genres: v2.genre ? [v2.genre] : [] };
+    })();
+    if (!old.service || old.service === 'all') old.service = 'ours';
+    return normalizeFilters(old);
   } catch { return { ...DEFAULTS, genres: [] }; }
 }
 function normalizeFilters(f) {
@@ -609,7 +617,9 @@ function normalize(s) {
 function matches(it) {
   const f = filters;
   const key = keyOf(it);
-  if (f.service === 'other' ? it.services.length > 0 : f.service !== 'all' && !it.services.includes(f.service)) return false;
+  if (f.service === 'ours') { if (!it.services.length) return false; }
+  else if (f.service === 'other') { if (it.services.length) return false; }
+  else if (f.service !== 'all' && !it.services.includes(f.service)) return false;
   if (f.type !== 'all' && it.type !== f.type) return false;
   if (f.genres.length) {
     const g = it.genres || [];
