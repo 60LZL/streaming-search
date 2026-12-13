@@ -29,9 +29,11 @@ Live: https://60lzl.github.io/streaming-search/
   - `notify_state` (laatst gekende beschikbaarheid per gebruiker/titel) en `notify_runs` (logboek
     + rem van 6 uur): RLS aan zonder policies, enkel voor de service role.
   - `saved_filters` – opgeslagen filters per gebruiker
-  - Edge Function `tmdb-search` (zoeken buiten Netflix/Prime), Secret `TMDB_TOKEN`
+  - Edge Function `tmdb-search` (zoeken buiten Netflix/Prime), Secret `TMDB_TOKEN`. verify_jwt uit:
+    de functie controleert zelf de login (`auth.getUser`); CORS alleen voor `https://60lzl.github.io`.
   - Edge Function `notify-availability` (verify_jwt uit, eigen rem): elke nacht om 05:23 UTC via
-    pg_cron + pg_net. Meldt alleen de overgang "niet beschikbaar → beschikbaar"; de eerste run
+    pg_cron + pg_net, met het geheim uit Vault (`notify_cron_secret`) in de header `x-cron-secret`;
+    de functie controleert het via `notify_secret_ok()`. Body `{"ping": true}` test alleen toegang. Meldt alleen de overgang "niet beschikbaar → beschikbaar"; de eerste run
     of gewijzigde instellingen leggen enkel een nulmeting vast.
   - **Let op:** dit project geeft `service_role` niet automatisch rechten op nieuwe tabellen;
     zet `grant ... to service_role` expliciet als een Edge Function een tabel gebruikt.
@@ -39,7 +41,13 @@ Live: https://60lzl.github.io/streaming-search/
   - Row Level Security overal aan. Gezinsleden zien elkaars "wil ik zien"/"opnieuw zien"
     als `share_watchlist` aan staat; wijzigen kan alleen de eigenaar.
   - Registratie staat uit; accounts via Authentication → Users → Create new user (Auto Confirm).
-- SQL-bestanden in `supabase/`: `setup.sql`, `update-2.sql` t.e.m. `update-4.sql` (allemaal uitgevoerd).
+  - `list_items.meta` wordt gecontroleerd door de constraint `list_items_meta_ok` (`list_meta_ok()`),
+    en in de app opgeschoond door `cleanMeta()`. Nieuwe velden in `meta`? Pas beide aan.
+  - Edge Functions lezen sleutels uit `SUPABASE_SECRET_KEYS` / `SUPABASE_PUBLISHABLE_KEYS` (met de oude
+    `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_ANON_KEY` als terugval); niets gebruikt nog de legacy keys.
+- `public/index.html` heeft een Content-Security-Policy: nieuwe externe bronnen (scripts, afbeeldingen,
+  verbindingen) moeten daar eerst toegevoegd worden.
+- SQL-bestanden in `supabase/`: `setup.sql`, `update-2.sql` t.e.m. `update-5.sql` (allemaal uitgevoerd).
   Nieuwe databasewijzigingen: als nieuw bestand `update-N.sql` én via de Supabase-connector.
 
 ## Werkwijze

@@ -4,7 +4,8 @@
 // controleert zelf het login-token bij Supabase Auth. De publieke (anon/publishable) sleutel
 // alleen volstaat niet.
 // Nodig: Edge Function Secret TMDB_TOKEN (hetzelfde token als in GitHub).
-// SUPABASE_URL en SUPABASE_ANON_KEY zijn er automatisch.
+// SUPABASE_URL en de publishable key (SUPABASE_PUBLISHABLE_KEYS of de oude SUPABASE_ANON_KEY)
+// zijn er automatisch. verify_jwt staat uit: de functie controleert de login zelf.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -75,13 +76,22 @@ async function details(hit: any) {
   };
 }
 
+// Nieuwe publishable key ('default') als die er is, anders de oude anon-sleutel.
+function publicKey() {
+  try {
+    const keys = JSON.parse((Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '').trim() || '{}');
+    if (typeof keys?.default === 'string' && keys.default) return keys.default;
+  } catch { /* geen nieuwe sleutels */ }
+  return (Deno.env.get('SUPABASE_ANON_KEY') ?? '').trim();
+}
+
 // Geeft de gebruiker terug als het meegestuurde token een geldige login is, anders null.
 async function signedInUser(req: Request) {
   const auth = req.headers.get('Authorization') ?? '';
   const jwt = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   if (!jwt || jwt.startsWith('sb_')) return null;
   const url = (Deno.env.get('SUPABASE_URL') ?? '').trim();
-  const key = (Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '').trim();
+  const key = publicKey();
   if (!url || !key) return null;
   const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data, error } = await sb.auth.getUser(jwt);

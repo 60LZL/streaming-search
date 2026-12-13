@@ -5,13 +5,17 @@
 // (tabel notifications).
 //
 // Veiligheid: de functie vraagt geen login (pg_cron roept ze aan), maar
+//  - draait alleen met het juiste geheim in de header x-cron-secret; het geheim staat in
+//    Supabase Vault ('notify_cron_secret') en wordt gecontroleerd met notify_secret_ok()
+//    (update-5.sql). Body {"ping": true} controleert alleen geheim en databasetoegang;
 //  - draait hoogstens één keer per 6 uur (tabel notify_runs);
 //  - meldt alleen titels waarvan de beschikbaarheid echt veranderd is sinds de vorige run,
 //    dus een extra aanroep levert geen extra meldingen op;
 //  - schrijft alleen meldingen voor de eigenaar van de lijst.
 //
 // Nodig Secret (Edge Functions → Secrets): TMDB_TOKEN.
-// SUPABASE_URL en SUPABASE_SERVICE_ROLE_KEY zijn er automatisch.
+// SUPABASE_URL en de secret key (SUPABASE_SECRET_KEYS, of de oude SUPABASE_SERVICE_ROLE_KEY)
+// zijn er automatisch.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -23,6 +27,18 @@ type Kind = 'flatrate' | 'rent' | 'buy';
 type Offer = { name: string; kind: Kind };
 
 const env = (k: string) => (Deno.env.get(k) ?? '').trim();
+
+// Nieuwe secret key ('default') als die er is, anders de oude service_role-sleutel.
+function serverKey() {
+  try {
+    const keys = JSON.parse(env('SUPABASE_SECRET_KEYS') || '{}');
+    if (typeof keys?.default === 'string' && keys.default) return keys.default;
+  } catch { /* geen nieuwe sleutels */ }
+  return env('SUPABASE_SERVICE_ROLE_KEY');
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 async function tmdb(path: string) {
   const token = env('TMDB_TOKEN');
@@ -69,9 +85,23 @@ function describe(matched: Offer[]) {
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
-  const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), {
+  const db = createClient(env('SUPABASE_URL'), serverKey(), {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
+  // Alleen de geplande taak kent het geheim.
+  const secret = (req.headers.get('x-cron-secret') ?? '').trim();
+  if (secret.length < 32 || secret.length > 200) return json({ error: 'Geen toegang' }, 401);
+  const { data: ok, error: okErr } = await db.rpc('notify_secret_ok', { s: secret });
+  if (okErr) return json({ error: 'Controle mislukt' }, 500);
+  if (ok !== true) return json({ error: 'Geen toegang' }, 401);
+
+  let body: { ping?: boolean } = {};
+  try { body = await req.json(); } catch { /* lege body */ }
+  if (body?.ping === true) {
+    const { error: pingErr } = await db.from('notify_runs').select('id').limit(1);
+    return json({ ok: !pingErr, ping: true }, pingErr ? 500 : 200);
+  }
 
   // Rem: hoogstens één run per 6 uur.
   const { data: last } = await db.from('notify_runs').select('ran_at').order('ran_at', { ascending: false }).limit(1);

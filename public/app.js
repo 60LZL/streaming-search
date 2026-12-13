@@ -49,6 +49,42 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 const keyOf = (it) => `${it.type}:${it.id}`;
+
+// Titelgegevens die uit de database (eigen lijst of lijst van gezinsleden) of van de zoekfunctie
+// komen, worden vóór gebruik opgeschoond: alleen verwachte velden, met het juiste type en formaat.
+// Zo kan niemand via de gegevens HTML of code in de pagina van een ander gezinslid krijgen.
+function cleanMeta(m, type, id) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+  const t = type ?? m.type;
+  const n = Number(id ?? m.id);
+  if ((t !== 'movie' && t !== 'tv') || !Number.isInteger(n) || n < 1 || n > 1e9) return null;
+  const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const num = (v, min, max, int = false) => {
+    const x = typeof v === 'number' ? v : NaN;
+    return Number.isFinite(x) && x >= min && x <= max && (!int || Number.isInteger(x)) ? x : null;
+  };
+  const strList = (v, maxItems, maxLen) => (Array.isArray(v)
+    ? v.filter((x) => typeof x === 'string' && x).slice(0, maxItems).map((x) => x.slice(0, maxLen)) : []);
+  const pick = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
+  return {
+    id: n, type: t,
+    title: str(m.title, 300) || str(m.localTitle, 300) || 'Onbekende titel',
+    localTitle: str(m.localTitle, 300) || null,
+    lang: pick(m.lang, /^[a-z]{2,3}$/),
+    year: num(m.year, 1870, 2100, true),
+    overview: str(m.overview, 800),
+    genres: strList(m.genres, 12, 40),
+    runtime: num(m.runtime, 1, 2000, true),
+    seasons: num(m.seasons, 1, 500, true),
+    poster: pick(m.poster, /^\/[A-Za-z0-9_-]{1,64}\.(jpe?g|png|webp)$/i),
+    imdbId: pick(m.imdbId, /^tt\d{5,10}$/),
+    imdb: num(m.imdb, 0, 10),
+    votes: num(m.votes, 0, 1e8, true) ?? 0,
+    popularity: num(m.popularity, 0, 1e7) ?? 0,
+    services: [],
+    providers: strList(m.providers, 20, 60),
+  };
+}
 const fmtScore = (n) => (n == null ? '–' : n.toFixed(1).replace('.', ','));
 const fmtVotes = (n) => (n ? n.toLocaleString('nl-BE') : '0');
 const starText = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
@@ -345,13 +381,14 @@ async function loadLists() {
   ]);
   if (own.error) { console.warn(own.error); return; }
   lists = new Map(own.data.map((r) => [`${r.media_type}:${r.tmdb_id}`, {
-    status: r.status ?? null, rewatch: !!r.rewatch, rating: r.rating ?? null, meta: r.meta ?? null,
+    status: r.status ?? null, rewatch: !!r.rewatch, rating: r.rating ?? null,
+    meta: cleanMeta(r.meta, r.media_type, r.tmdb_id),
   }]));
   family = new Map();
   for (const r of fam.data || []) {
     if (r.status !== 'want' && !r.rewatch) continue;
     const key = `${r.media_type}:${r.tmdb_id}`;
-    if (!family.has(key)) family.set(key, { users: new Set(), meta: r.meta ?? null });
+    if (!family.has(key)) family.set(key, { users: new Set(), meta: cleanMeta(r.meta, r.media_type, r.tmdb_id) });
     family.get(key).users.add(r.user_id);
   }
   apply();
@@ -783,7 +820,7 @@ async function runExtSearch() {
     $('#ext-status').textContent = 'Zoeken in alle films lukt nu niet. Gebruik intussen de link “Zoek op IMDb”.';
     return;
   }
-  ext.items = res.data.items.map((it) => {
+  ext.items = res.data.items.map((raw) => cleanMeta(raw)).filter(Boolean).map((it) => {
     const key = keyOf(it);
     if (byKey.has(key)) return byKey.get(key); // staat toch op Netflix/Prime
     const r = it.imdbId ? ratings[it.imdbId.slice(2)] : null;
