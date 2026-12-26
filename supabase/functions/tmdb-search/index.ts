@@ -1,5 +1,6 @@
 // Supabase Edge Function "tmdb-search"
 // Zoekt films en series bij TMDB, ook als ze niet op Netflix of Prime staan.
+// Lijkt de zoekterm op de naam van een acteur, dan komen ook diens films en series mee.
 // Alleen aangemelde gebruikers van de app kunnen deze functie aanroepen: de functie
 // controleert zelf het login-token bij Supabase Auth. De publieke (anon/publishable) sleutel
 // alleen volstaat niet.
@@ -42,10 +43,63 @@ function json(body: unknown, status = 200) {
   });
 }
 
+const MAX_TITLES = 12;   // titels die op de zoekterm lijken
+const MAX_CREDITS = 12;  // films/series van de gevonden acteur
+const CAST_MAX = 8;
+
+const norm = (s: unknown) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+
+// Hoofdrolspelers (zelfde regels als scripts/fetch-catalog.mjs).
+// deno-lint-ignore no-explicit-any
+function topCast(d: any, type: string): string[] {
+  const list = type === 'tv' ? d?.aggregate_credits?.cast : d?.credits?.cast;
+  if (!Array.isArray(list)) return [];
+  const sorted = type === 'tv'
+    // deno-lint-ignore no-explicit-any
+    ? [...list].sort((a: any, b: any) => (b.total_episode_count || 0) - (a.total_episode_count || 0) || (a.order ?? 999) - (b.order ?? 999))
+    // deno-lint-ignore no-explicit-any
+    : [...list].sort((a: any, b: any) => (a.order ?? 999) - (b.order ?? 999));
+  const names: string[] = [];
+  for (const c of sorted) {
+    const n = String(c?.name || '').trim().slice(0, 60);
+    if (n && !names.includes(n)) names.push(n);
+    if (names.length >= CAST_MAX) break;
+  }
+  return names;
+}
+
+// Acteur uit de zoekresultaten waarvan de naam de zoekterm bevat (bv. "freeman" → Morgan Freeman).
+// deno-lint-ignore no-explicit-any
+function findActor(results: any[], q: string) {
+  const nq = norm(q);
+  return results.find((r) => r.media_type === 'person' && r.known_for_department === 'Acting'
+    && nq.length >= 3 && norm(r.name).includes(nq)) ?? null;
+}
+
+// Films en series van een acteur, de bekendste eerst; talkshows en optredens als zichzelf vallen weg.
+// deno-lint-ignore no-explicit-any
+async function actorCredits(personId: number): Promise<any[]> {
+  const c = await tmdb(`/person/${personId}/combined_credits`, { language: LANG });
+  // deno-lint-ignore no-explicit-any
+  const seen = new Set<string>();
+  // deno-lint-ignore no-explicit-any
+  return (c.cast ?? []).filter((r: any) => {
+    if (r.media_type !== 'movie' && r.media_type !== 'tv') return false;
+    if (/\b(self|himself|herself|themselves|narrator)\b/i.test(String(r.character ?? ''))) return false;
+    if (r.media_type === 'tv' && (r.genre_ids ?? []).some((g: number) => g === 10767 || g === 10763)) return false; // talk/nieuws
+    const k = `${r.media_type}:${r.id}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  // deno-lint-ignore no-explicit-any
+  }).sort((a: any, b: any) => (b.vote_count || 0) - (a.vote_count || 0)).slice(0, MAX_CREDITS);
+}
+
 // deno-lint-ignore no-explicit-any
 async function details(hit: any) {
   const type = hit.media_type as 'movie' | 'tv';
-  const d = await tmdb(`/${type}/${hit.id}`, { language: LANG, append_to_response: 'external_ids,watch/providers' });
+  const credits = type === 'tv' ? 'aggregate_credits' : 'credits';
+  const d = await tmdb(`/${type}/${hit.id}`, { language: LANG, append_to_response: `external_ids,watch/providers,${credits}` });
   let overview = String(d.overview ?? '').trim();
   if (!overview) {
     try {
@@ -73,6 +127,7 @@ async function details(hit: any) {
     popularity: Math.round((d.popularity || 0) * 10) / 10,
     // deno-lint-ignore no-explicit-any
     providers: flatrate.map((p: any) => p.provider_name),
+    cast: topCast(d, type),
   };
 }
 
@@ -111,11 +166,24 @@ Deno.serve(async (req) => {
     const q = String(query ?? '').trim().slice(0, 100);
     if (q.length < 2) return json({ items: [] });
     const search = await tmdb('/search/multi', { query: q, language: LANG, include_adult: 'false', page: '1' });
+    const results = search.results ?? [];
     // deno-lint-ignore no-explicit-any
-    const hits = (search.results ?? []).filter((r: any) => r.media_type === 'movie' || r.media_type === 'tv').slice(0, 12);
+    const titleHits = results.filter((r: any) => r.media_type === 'movie' || r.media_type === 'tv').slice(0, MAX_TITLES);
+    const actor = findActor(results, q);
+    const creditHits = actor ? await actorCredits(actor.id).catch(() => []) : [];
+    // Acteur gevonden: eerst diens films en series, daarna titels die op de zoekterm lijken.
+    const ordered = actor ? [...creditHits, ...titleHits] : titleHits;
+    const seen = new Set<string>();
+    // deno-lint-ignore no-explicit-any
+    const hits = ordered.filter((r: any) => {
+      const k = `${r.media_type}:${r.id}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0, MAX_TITLES + MAX_CREDITS);
     const settled = await Promise.allSettled(hits.map(details));
     const items = settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
-    return json({ items });
+    return json({ items, person: actor ? String(actor.name).slice(0, 100) : null });
   } catch (err) {
     return json({ error: String((err as Error)?.message ?? err) }, 500);
   }

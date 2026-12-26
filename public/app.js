@@ -83,6 +83,7 @@ function cleanMeta(m, type, id) {
     popularity: num(m.popularity, 0, 1e7) ?? 0,
     services: [],
     providers: strList(m.providers, 20, 60),
+    cast: strList(m.cast, 8, 60),
   };
 }
 const fmtScore = (n) => (n == null ? '–' : n.toFixed(1).replace('.', ','));
@@ -587,8 +588,20 @@ function syncFilterInputs() {
     if (el.value !== String(filters[k])) filters[k] = el.value; // optie bestaat (nog) niet
   }
   syncGenres();
+  syncClear();
 }
 let debounce;
+// Wisknop in het zoekveld: zichtbaar zodra er tekst staat.
+function syncClear() { $('#q-clear').hidden = !$('#q').value; }
+$('#q').addEventListener('input', syncClear);
+$('#q-clear').addEventListener('click', () => {
+  $('#q').value = '';
+  filters.q = '';
+  syncClear();
+  saveFilters();
+  apply();
+  $('#q').focus();
+});
 for (const [k, sel] of Object.entries(inputs)) {
   $(sel).addEventListener('input', (e) => {
     filters[k] = e.target.value;
@@ -660,9 +673,23 @@ function matches(it) {
   if (!personal && minVotes && (it.votes ?? 0) < minVotes) return false;
 
   const q = normalize(f.q.trim());
-  if (q && !normalize(it.title).includes(q) && !normalize(it.localTitle).includes(q)) return false;
+  if (q && !titleHit(it, q) && !castHits(it, q).length) return false;
   return true;
 }
+
+// Zoektekst per titel één keer klaarzetten (snel bij typen in een catalogus van 9.000+ titels).
+function searchKeys(it) {
+  if (!it._sk) {
+    Object.defineProperty(it, '_sk', { enumerable: false, value: {
+      title: normalize(it.title), local: normalize(it.localTitle),
+      cast: (Array.isArray(it.cast) ? it.cast : []).map((n) => [n, normalize(n)]),
+    } });
+  }
+  return it._sk;
+}
+const titleHit = (it, q) => { const k = searchKeys(it); return k.title.includes(q) || k.local.includes(q); };
+// Namen van acteurs die bij de zoekterm passen.
+const castHits = (it, q) => searchKeys(it).cast.filter(([, n]) => n.includes(q)).map(([n]) => n);
 
 function sortValue(it, field) {
   return field === 'mine' ? lists.get(keyOf(it))?.rating ?? null : it[field];
@@ -739,6 +766,9 @@ function cardHtml(it) {
     .filter(Boolean).join(' · ');
   const elsewhere = !it.services.length
     ? `<p class="where">${it.providers?.length ? `Op ${esc(it.providers.slice(0, 2).join(', '))}` : 'Niet op streaming in BE'}</p>` : '';
+  const q = normalize(filters.q.trim());
+  const viaCast = q && !titleHit(it, q) ? castHits(it, q) : [];
+  const castLine = viaCast.length ? `<p class="cast-hit">${icon('user', 'y')} Met ${esc(viaCast.slice(0, 2).join(', '))}</p>` : '';
   const fam = familyUsers(it);
   const famHtml = fam.length
     ? `<span class="fam" title="Ook op de lijst van ${esc(fam.map(nameOf).join(', '))}">${fam.slice(0, 3).map((u) => avatarHtml(u, 'xs')).join('')}${fam.length > 3 ? `<span class="more">+${fam.length - 3}</span>` : ''}</span>`
@@ -752,7 +782,7 @@ function cardHtml(it) {
     </button>
     <div class="info">
       <h3 data-act="open">${esc(it.title)}</h3>${local}
-      <p class="meta">${meta}</p>${elsewhere}
+      <p class="meta">${meta}</p>${castLine}${elsewhere}
       <div class="actions">${cardActions(it)}</div>
     </div>
   </article>`;
@@ -838,9 +868,12 @@ async function runExtSearch() {
   });
   ext.byKey = new Map(ext.items.map((it) => [keyOf(it), it]));
   ext.state = 'done';
-  $('#ext-status').textContent = ext.items.length
-    ? 'Bewaar een titel met “+ Zien” om ze in je lijst te zetten.'
-    : 'Niets gevonden. Probeer de originele titel of zoek op IMDb.';
+  const person = typeof res.data.person === 'string' ? res.data.person.slice(0, 100) : '';
+  $('#ext-status').textContent = !ext.items.length
+    ? 'Niets gevonden. Probeer de originele titel of zoek op IMDb.'
+    : person
+      ? `Films en series met ${person}, ook buiten Netflix en Prime. Bewaar een titel met “+ Zien” om ze in je lijst te zetten.`
+      : 'Bewaar een titel met “+ Zien” om ze in je lijst te zetten.';
   $('#ext-grid').innerHTML = ext.items.map(cardHtml).join('');
 }
 
@@ -1054,6 +1087,7 @@ function detailHtml(it) {
       <p class="dscore"><strong>★ ${fmtScore(it.imdb)}</strong> IMDb <span class="muted">(${fmtVotes(it.votes)} stemmen)</span> ${badges(it)}</p>
       ${where}
       <p class="genres">${(it.genres || []).map((g) => `<span>${esc(g)}</span>`).join('')}</p>
+      ${it.cast?.length ? `<p class="cast"><span class="muted">Met:</span> ${it.cast.map((n) => `<button type="button" class="cast-link" data-actor="${esc(n)}" title="Zoek alles met ${esc(n)}">${esc(n)}</button>`).join('')}</p>` : ''}
       <p class="overview">${esc(it.overview) || '<span class="muted">Geen beschrijving beschikbaar.</span>'}</p>
       <div data-detail-family>${familyLine(it)}</div>
       <div class="myscore"><span class="muted">Mijn score:</span> <span class="stars" data-detail-stars>${starsInput(it)}</span></div>
@@ -1062,6 +1096,16 @@ function detailHtml(it) {
       <p class="links">${links}</p>
     </div>
   </form></div>`;
+}
+// Klik op een acteur in het detailvenster: zoek op die naam.
+function searchActor(name) {
+  filters.q = String(name || '').slice(0, 100);
+  $('#q').value = filters.q;
+  syncClear();
+  saveFilters();
+  dlg.close();
+  apply();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function openDetail(it) {
   detailItem = it;
@@ -1077,6 +1121,8 @@ function refreshDetail(it) {
 }
 dlg.addEventListener('click', (e) => {
   if (e.target === dlg || e.target.closest('.close')) { dlg.close(); return; }
+  const actor = e.target.closest('[data-actor]');
+  if (actor) { e.preventDefault(); searchActor(actor.dataset.actor); return; }
   const share = e.target.closest('[data-share]');
   if (share && detailItem) { e.preventDefault(); doShare(share.dataset.share, detailItem); return; }
   const btn = e.target.closest('[data-act]');

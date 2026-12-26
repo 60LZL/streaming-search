@@ -91,7 +91,10 @@
   <section id="view-app" class="view" hidden>
     <header class="topbar">
       <div class="brand"><img src="icons/icon-192.png" alt=""><span>Streaming Search</span></div>
-      <input id="q" type="search" placeholder="Zoek een titel…" autocomplete="off">
+      <div class="search-wrap">
+        <input id="q" type="search" placeholder="Zoek een titel of acteur…" autocomplete="off" enterkeyhint="search">
+        <button id="q-clear" type="button" class="q-clear" aria-label="Zoektekst wissen" hidden><span data-icon="x"></span></button>
+      </div>
       <div id="bell-wrap" class="bell-wrap" hidden>
         <button id="bell-btn" class="ghost icon-btn" aria-label="Meldingen"><span data-icon="bell"></span><span id="bell-count" class="badge" hidden></span></button>
       </div>

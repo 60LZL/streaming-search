@@ -1,5 +1,5 @@
 // Service worker: app werkt snel en de laatste catalogus blijft offline beschikbaar.
-const CACHE = 'streaming-search-v8';
+const CACHE = 'streaming-search-v9';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'config.js', 'icons.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png',

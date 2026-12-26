@@ -4,6 +4,7 @@
 
 import { writeFile, mkdir } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
+import { pathToFileURL } from 'node:url';
 
 const TOKEN = (process.env.TMDB_TOKEN || '').trim();
 if (!TOKEN) {
@@ -115,9 +116,28 @@ async function pages(type, params, first) {
   return results;
 }
 
-// 3. Details per titel: IMDb-ID, duur, genres, Nederlandse beschrijving.
+// Hoofdrolspelers: de eerste CAST_MAX namen. Films: volgorde van de aftiteling.
+// Series: aggregate_credits (alle seizoenen), gesorteerd op aantal afleveringen.
+const CAST_MAX = 8;
+export function topCast(d, type) {
+  const list = type === 'tv' ? d?.aggregate_credits?.cast : d?.credits?.cast;
+  if (!Array.isArray(list)) return [];
+  const sorted = type === 'tv'
+    ? [...list].sort((a, b) => (b.total_episode_count || 0) - (a.total_episode_count || 0) || (a.order ?? 999) - (b.order ?? 999))
+    : [...list].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  const names = [];
+  for (const c of sorted) {
+    const n = String(c?.name || '').trim().slice(0, 60);
+    if (n && !names.includes(n)) names.push(n);
+    if (names.length >= CAST_MAX) break;
+  }
+  return names;
+}
+
+// 3. Details per titel: IMDb-ID, duur, genres, Nederlandse beschrijving, hoofdrolspelers.
 async function details(type, id) {
-  const d = await tmdb(`/${type}/${id}`, { language: LANG, append_to_response: 'external_ids' });
+  const extra = type === 'tv' ? 'external_ids,aggregate_credits' : 'external_ids,credits';
+  const d = await tmdb(`/${type}/${id}`, { language: LANG, append_to_response: extra });
   if (!d) return null;
   let overview = (d.overview || '').trim();
   if (!overview) {
@@ -141,6 +161,7 @@ async function details(type, id) {
     poster: d.poster_path || null,
     imdbId: (isMovie ? d.imdb_id : d.external_ids?.imdb_id) || null,
     popularity: Math.round((d.popularity || 0) * 10) / 10,
+    cast: topCast(d, type),
   };
 }
 
@@ -217,7 +238,10 @@ async function main() {
   console.log(`Klaar: ${items.length} titels (${withScore} met IMDb-score) in ${Math.round((Date.now() - t0) / 1000)} s`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+// Alleen starten als het script zelf uitgevoerd wordt (niet bij import in een test).
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

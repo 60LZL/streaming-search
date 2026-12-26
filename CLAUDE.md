@@ -45,6 +45,10 @@ Live: https://60lzl.github.io/streaming-search/
     en in de app opgeschoond door `cleanMeta()`. Nieuwe velden in `meta`? Pas beide aan.
   - Edge Functions lezen sleutels uit `SUPABASE_SECRET_KEYS` / `SUPABASE_PUBLISHABLE_KEYS` (met de oude
     `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_ANON_KEY` als terugval); niets gebruikt nog de legacy keys.
+- Zoeken op acteur: `catalog.json` bevat per titel `cast` (eerste 8 namen; films via `credits`, series via
+  `aggregate_credits`, zie `topCast()` in `fetch-catalog.mjs` en `tmdb-search`). Zoekveld zoekt in titel en cast;
+  `tmdb-search` geeft bij een acteur ook `person` + diens films/series terug. `cast` wordt niet in `meta` bewaard.
+- Zoekveld heeft een eigen wisknop `#q-clear` (het kruisje van de browser is verborgen; iPhone toont er geen).
 - Filter Dienst: `ours` = Netflix + Prime (standaard), `all` = Alles, `netflix`, `prime`, `other`.
   Filters staan in localStorage `ss-filters-v4`; v3 met `all` wordt bij het laden `ours`.
 - `public/index.html` heeft een Content-Security-Policy: nieuwe externe bronnen (scripts, afbeeldingen,
